@@ -245,6 +245,7 @@ the build you had. what a build is, and its id, come from fojo-net's
     fojo-helper builds list
     fojo-helper builds check <id>
     fojo-helper builds current [<id>]
+    fojo-helper builds run <current|id> [--savedir <dir>] [--modlist <name>] [--check] [-- <pd args>]
     fojo-helper builds pin <id>        (and unpin)
     fojo-helper builds dev add <path> [--label <l>]   (and dev remove <path>)
     fojo-helper builds gc [--dry-run]
@@ -264,6 +265,13 @@ any front part that only one build has.
 - nothing is removed unless `gc` is run, and `gc` keeps pinned builds,
   `current` and dev trees. with no `current` set it keeps only the pins.
 - only `builds current <id>` moves `current`.
+- `run` starts the build's `pd.<arch>` (`.exe` on windows) and stays its
+  parent: SIGTERM and SIGHUP sent to the helper go on to pd, and the helper
+  leaves with pd's status. it refuses a build for another platform. pd gets
+  `--savedir`, by default the folder pd picks when given none
+  (`SDL_GetPrefPath("", "perfectdark-friends-of-joanna-v0.4")`), and runs in
+  it; a `--savedir` or `--portable` after `--` wins. only the manifest is
+  checked unless `--check` is given.
 - saves and pd.ini are not in here. every build shares the one copy.
 - `list` gets a build's channel from whichever key signed its manifest,
   because the manifest leaves it out: promoting a build keeps its id.

@@ -16,9 +16,11 @@
 
 mod dossier;
 mod fetch;
+mod run;
 mod unpack;
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -46,6 +48,28 @@ pub enum Cmd {
     },
     /// Check a stored build against its manifest, file by file.
     Check { id: String },
+    /// Start a build's pd and wait for it; leaves with pd's exit status.
+    /// Every build shares one save folder; `current` does not move.
+    Run {
+        /// `current`, or a stored build's id (or a front part only it has).
+        which: String,
+        /// The save folder (saves, pd.ini). Default: the one pd uses when
+        /// given none, so every build shares it.
+        #[arg(long)]
+        savedir: Option<PathBuf>,
+        /// The modlist to boot with, a name in the build's modlists.txt.
+        #[arg(long)]
+        modlist: Option<String>,
+        /// Read every file against the manifest first.
+        #[arg(long)]
+        check: bool,
+        /// Print what would start, and start nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Anything after `--` goes to pd as it is.
+        #[arg(last = true)]
+        pd_args: Vec<OsString>,
+    },
     /// Print the everyday build's id, or set it.
     Current { id: Option<String> },
     /// Keep a build through every gc.
@@ -92,6 +116,29 @@ pub async fn run(data_dir: &Path, cmd: Cmd) -> Result<()> {
             let id = b.find(&id)?;
             let m = b.check(&id)?;
             println!("ok {} {} files", short(&id), m.files.len());
+        }
+        Cmd::Run {
+            which,
+            savedir,
+            modlist,
+            check,
+            dry_run,
+            pd_args,
+        } => {
+            let save = match savedir {
+                Some(d) => d,
+                None => run::default_save_dir()?,
+            };
+            let here = fetch::this_platform();
+            let l = b.launch(&which, &here, &save, modlist.as_deref(), pd_args, check)?;
+            if dry_run {
+                println!("{}", run::describe(&l));
+                return Ok(());
+            }
+            let code = run::spawn_and_wait(&l).await?;
+            if code != 0 {
+                std::process::exit(code);
+            }
         }
         Cmd::Current { id: None } => match b.current()? {
             Some(id) => println!("{id}"),

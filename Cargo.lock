@@ -1029,6 +1029,7 @@ dependencies = [
  "directories",
  "ed25519-dalek",
  "flate2",
+ "libc",
  "lzma-rs",
  "open",
  "qrcode",

@@ -32,5 +32,8 @@ tar = { version = "0.4.47", default-features = false }
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 lzma-rs = "0.3.0"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile.workspace = true
