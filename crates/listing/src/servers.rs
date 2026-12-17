@@ -73,6 +73,75 @@ pub struct ServerEntry {
     /// the string it arrived as; only "up" (or absent) counts as up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beat_state: Option<String>,
+    /// Which build the server runs, from its institute.baeddel.net.build
+    /// record (fojo-only for now). Untrusted like the beat: a value the
+    /// lexicon does not allow reads as absent instead of failing the file.
+    /// The release bundle id, 64 lowercase hex.
+    #[serde(
+        default,
+        deserialize_with = "lenient_hash",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub build: Option<String>,
+    /// Tag or commit, for people; nothing compares it.
+    #[serde(
+        default,
+        deserialize_with = "lenient_label",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub build_label: Option<String>,
+    /// "stable", "test" or "unpublished".
+    #[serde(
+        default,
+        deserialize_with = "lenient_channel",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub channel: Option<String>,
+    /// The ordered mod set id, 64 lowercase hex.
+    #[serde(
+        default,
+        deserialize_with = "lenient_hash",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub modset: Option<String>,
+    /// When the build record was last written.
+    #[serde(
+        default,
+        deserialize_with = "lenient_time",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub build_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// The longest `build_label` kept, in characters (the lexicon's maxLength).
+pub const BUILD_LABEL_MAX: usize = 64;
+
+fn lenient_str<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|v| v.as_str().map(str::to_owned)))
+}
+
+fn lenient_hash<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(lenient_str(d)?.filter(|s| {
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }))
+}
+
+fn lenient_channel<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(lenient_str(d)?.filter(|s| matches!(s.as_str(), "stable" | "test" | "unpublished")))
+}
+
+fn lenient_label<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(lenient_str(d)?
+        .map(|s| {
+            s.chars()
+                .filter(|c| !c.is_control())
+                .take(BUILD_LABEL_MAX)
+                .collect::<String>()
+        })
+        .filter(|s| !s.trim().is_empty()))
 }
 
 fn lenient_time<'de, D: serde::Deserializer<'de>>(
@@ -196,10 +265,81 @@ mod tests {
                 uri: None,
                 beat_at: None,
                 beat_state: None,
+                build: None,
+                build_label: None,
+                channel: None,
+                modset: None,
+                build_updated_at: None,
             }],
         };
         let j = serde_json::to_string(&f).unwrap();
         assert!(!j.contains("captain"));
+        assert!(!j.contains("build") && !j.contains("modset") && !j.contains("channel"));
         assert_eq!(ServersFile::parse(&j).unwrap(), f);
+    }
+
+    const H: &str = "93ef275f90bb97927e040a61213fcc12e647cc00e66a62939252050f86454b8c";
+
+    #[test]
+    fn an_entry_says_which_build() {
+        // what lan/discovery.mjs writes once a build record sits beside the server record
+        let j = format!(
+            r#"{{"servers":[{{"name":"a","host":"h","proto":105,"build":"{b}","build_label":"v0.4.0","channel":"stable","modset":"{H}","build_updated_at":"2026-12-17T22:00:00.000Z"}}]}}"#,
+            b = H.replace('9', "0")
+        );
+        let f = ServersFile::parse(&j).unwrap();
+        let s = f.find("a").unwrap();
+        assert_eq!(s.build.as_deref(), Some(H.replace('9', "0").as_str()));
+        assert_eq!(s.build_label.as_deref(), Some("v0.4.0"));
+        assert_eq!(s.channel.as_deref(), Some("stable"));
+        assert_eq!(s.modset.as_deref(), Some(H));
+        assert!(s.build_updated_at.is_some());
+        // and it writes back the same
+        assert_eq!(
+            ServersFile::parse(&serde_json::to_string(&f).unwrap()).unwrap(),
+            f
+        );
+    }
+
+    #[test]
+    fn an_entry_without_a_build_still_parses() {
+        let f = ServersFile::parse(r#"{"servers":[{"name":"a","host":"h","proto":98}]}"#).unwrap();
+        let s = f.find("a").unwrap();
+        assert!(s.build.is_none() && s.build_label.is_none() && s.channel.is_none());
+        assert!(s.modset.is_none() && s.build_updated_at.is_none());
+    }
+
+    #[test]
+    fn a_bad_build_value_reads_as_absent() {
+        let upper = H.to_ascii_uppercase();
+        for (k, v) in [
+            ("build", format!(r#""{upper}""#)),
+            ("build", r#""abc""#.to_owned()),
+            ("build", "12".to_owned()),
+            ("modset", r#"{"a":1}"#.to_owned()),
+            ("channel", r#""nightly""#.to_owned()),
+            ("build_label", r#""\n\t""#.to_owned()),
+            ("build_updated_at", r#""soon""#.to_owned()),
+        ] {
+            let j = format!(r#"{{"servers":[{{"name":"a","host":"h","{k}":{v}}}]}}"#);
+            let f = ServersFile::parse(&j).unwrap_or_else(|e| panic!("{k}={v}: {e}"));
+            let s = f.find("a").unwrap();
+            assert!(
+                s.build.is_none()
+                    && s.modset.is_none()
+                    && s.channel.is_none()
+                    && s.build_label.is_none()
+                    && s.build_updated_at.is_none(),
+                "{k}={v}"
+            );
+        }
+        let long = "x".repeat(200);
+        let j = format!(r#"{{"servers":[{{"name":"a","host":"h","build_label":"v1\n{long}"}}]}}"#);
+        let l = ServersFile::parse(&j).unwrap().servers[0]
+            .build_label
+            .clone()
+            .unwrap();
+        assert_eq!(l.chars().count(), BUILD_LABEL_MAX);
+        assert!(!l.contains('\n'));
     }
 }

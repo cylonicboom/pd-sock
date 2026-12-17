@@ -227,6 +227,8 @@ if (relay) {
 const NS = env('FOJO_NSID', 'institute.baeddel.net')
 const NSID = NS + '.server'
 const CAPTAINS = NS + '.captains'
+// written by each lobby's sidecar, not here; only cleared here
+const BUILD = NS + '.build'
 const operator = here(env('LAN_OPERATOR', 'ops.fojo.lan'))
 const local = `http://localhost:${pdsPort}`
 const call = async (method, { params, body, token } = {}) => {
@@ -268,8 +270,9 @@ if (dir && accounts[operator]) {
         ...(srv.captain_name ? { captain_name: srv.captain_name } : {}),
       })
     }
-    // a server that left the seed takes both of its records with it
-    for (const collection of [NSID, CAPTAINS]) {
+    // a server that left the seed takes its records with it, the build
+    // record its sidecar wrote included
+    for (const collection of [NSID, CAPTAINS, BUILD]) {
       let cursor
       do {
         const page = await call('com.atproto.repo.listRecords', { params: { repo: s.did, collection, limit: 100, cursor } })

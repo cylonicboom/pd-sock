@@ -2,12 +2,14 @@
 //!
 //! pd reads at a seam of files on disk and one local UDP channel. This
 //! program fills that seam from the outside: it turns servers.json into
-//! the standing file, turns the diary into status.json, and (when asked)
-//! answers join events with verdicts. pd never speaks HTTP and never
+//! the standing file, turns the diary into status.json, (when asked)
+//! answers join events with verdicts, and (when configured) writes which
+//! build pd runs to the operator's repo. pd never speaks HTTP and never
 //! parses a DID; everything that does lives here.
 
 mod config;
 mod directory;
+mod record;
 mod status;
 mod verdict;
 
@@ -163,6 +165,15 @@ async fn run(cfg: Config) -> anyhow::Result<()> {
             );
         }
         (None, _) => {}
+    }
+    // config refuses a writer without api_json, so both are here or neither
+    if let (Some(writer), Some(api_json)) = (&cfg.record, &cfg.api_json) {
+        tasks.push(tokio::spawn(record::run(
+            writer.clone(),
+            cfg.instance.clone(),
+            api_json.clone(),
+            stop_rx.clone(),
+        )));
     }
 
     wait_for_signal().await;
@@ -434,6 +445,50 @@ async fn check(cfg: Config) -> anyhow::Result<()> {
         },
         (Verify::Off, None) => println!("auth pubkey:   not configured (verify is off)"),
         (Verify::Required, None) => println!("auth pubkey:   MISSING but verify is required"),
+    }
+
+    // the build record: what would be written, never written from here
+    match (&cfg.record, &cfg.api_json) {
+        (None, _) => {
+            println!("build record:  not configured (pds_url, record_handle, record_password_file)")
+        }
+        (Some(_), None) => println!("build record:  configured but no api_json"),
+        (Some(w), Some(p)) => {
+            println!(
+                "build record:  {}/{} on {} as {}",
+                record::COLLECTION,
+                cfg.instance,
+                w.pds_url,
+                w.handle
+            );
+            match std::fs::metadata(&w.password_file) {
+                Ok(_) => println!("app password:  {} (present)", w.password_file.display()),
+                Err(e) => println!(
+                    "app password:  UNREADABLE {} ({e})",
+                    w.password_file.display()
+                ),
+            }
+            match ApiInfo::load(p) {
+                Err(e) => println!("build record:  nothing yet, no api.json ({e})"),
+                Ok(info) => {
+                    let (rec, dropped) = record::BuildRecord::from_api(&info);
+                    for d in &dropped {
+                        println!("dropped:       {d}");
+                    }
+                    if rec.is_empty() {
+                        println!("build record:  pd says no build; nothing would be written");
+                    } else {
+                        println!("--- build record would be ---");
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&rec.to_value(chrono::Utc::now()))
+                                .unwrap_or_default()
+                        );
+                        println!("--- end ---");
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }

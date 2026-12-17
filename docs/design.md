@@ -103,7 +103,7 @@ the rest of the tree:
 
 | path | what |
 |---|---|
-| `lexicons/` | the atproto record schemas (`institute.baeddel.net.server`, `.captains`) |
+| `lexicons/` | the atproto record schemas (`institute.baeddel.net.server`, `.captains`, `.build`) |
 | `lan/` | a private PLC + PDS + the lobbies, for running the atproto tier with nothing on bsky.social. see "the LAN stack" |
 | `deploy/` | Dockerfiles and compose files: pd, sidecar, auth. see "deploy" |
 | `bin/` | `fojo-up`, `fojo-down`, `fojo-status`, `fojo-logs`, …: operator shortcuts over `lan/` and `deploy/`, one line of help at the top of each |

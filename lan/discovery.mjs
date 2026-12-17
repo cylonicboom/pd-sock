@@ -8,8 +8,13 @@
 //                    "ge"), client ("fojo", "pd-port", "pdz", "midas"),
 //                    proto (comparable only within one client), updated_at
 //   <nsid>.captains  optional: standing captains, the current captain
+//   <nsid>.build     optional, fojo-only for now: which build the server
+//                    runs (bundle id, label, channel, mod set id); its
+//                    sidecar writes it from pd's api.json (NSID ruled
+//                    2026-12-17)
 //
-// a captains record with no server record beside it is kept but not shown.
+// a captains or build record with no server record beside it is kept but
+// not shown.
 //
 // the two outputs:
 //
@@ -54,7 +59,7 @@
 //   DISCOVERY_LIST_NAME default "fojo servers"
 //   DISCOVERY_PRIVATE_NET  1 = allow private addresses (the LAN stack only)
 //   FOJO_NSID           default institute.baeddel.net (ruled 2026-12-03); the
-//                       collections are $FOJO_NSID.server and .captains
+//                       collections are $FOJO_NSID.server, .captains, .build
 import fs from 'node:fs'
 import path from 'node:path'
 import { Firehose } from '@atproto/sync'
@@ -77,7 +82,8 @@ const LIST_NAME = env('DISCOVERY_LIST_NAME', 'fojo servers')
 const NS = env('FOJO_NSID', 'institute.baeddel.net')
 const NSID = NS + '.server'
 const CAPTAINS = NS + '.captains'
-const COLLECTIONS = [NSID, CAPTAINS]
+const BUILD = NS + '.build'
+const COLLECTIONS = [NSID, CAPTAINS, BUILD]
 const PRIVATE_NET = env('DISCOVERY_PRIVATE_NET', '') === '1'
 const DEFAULT_PORT = 27100
 
@@ -182,18 +188,49 @@ const cleanCaptains = (v) => {
   return out
 }
 
+// which build: the same rules sockcore's ServerEntry applies when it reads
+// servers.json, so a value one side keeps the other keeps too
+const HASH = /^[0-9a-f]{64}$/
+const CHANNELS = ['stable', 'test', 'unpublished']
+const BUILD_LABEL_MAX = 64
+const cleanBuild = (v) => {
+  if (!v || typeof v !== 'object') return null
+  const out = {}
+  if (typeof v.build === 'string' && HASH.test(v.build)) out.build = v.build
+  if (typeof v.build_label === 'string') {
+    const label = Array.from(v.build_label.replace(/[\u0000-\u001f\u007f-\u009f]/g, ''))
+      .slice(0, BUILD_LABEL_MAX)
+      .join('')
+    if (label.trim()) out.build_label = label
+  }
+  if (CHANNELS.includes(v.channel)) out.channel = v.channel
+  if (typeof v.modset === 'string' && HASH.test(v.modset)) out.modset = v.modset
+  const updated = when(v.updated_at)
+  if (updated) out.build_updated_at = updated
+  return out
+}
+
 // ---- what the bot knows -------------------------------------------------
-// key `${did}/${rkey}` -> { did, rkey, uri, server?, captains?, seen_at }
+// key `${did}/${rkey}` -> { did, rkey, uri, server?, captains?, build?, seen_at }
 let known = new Map()
 const key = (did, rkey) => `${did}/${rkey}`
 const listed = (m) => [...m.values()].filter((e) => e.server)
 
-// a record of either collection lands in its slot; an unusable one empties it
+// each collection's slot in an entry, and what cleans its record
+const SLOT = { [NSID]: 'server', [CAPTAINS]: 'captains', [BUILD]: 'build' }
+const CLEAN = {
+  server: (rkey, v) => cleanServer(rkey, v),
+  captains: (_rkey, v) => cleanCaptains(v),
+  build: (_rkey, v) => cleanBuild(v),
+}
+const anySlot = (e) => Boolean(e.server || e.captains || e.build)
+
+// a record of any collection lands in its slot; an unusable one empties it
 const put = (into, coll, did, rkey, value) => {
   const k = key(did, rkey)
   const e = into.get(k) ?? { did, rkey, uri: `at://${did}/${NSID}/${rkey}` }
-  const field = coll === CAPTAINS ? 'captains' : 'server'
-  const v = field === 'captains' ? cleanCaptains(value) : cleanServer(rkey, value)
+  const field = SLOT[coll]
+  const v = CLEAN[field](rkey, value)
   if (v) {
     e[field] = v
   } else {
@@ -202,15 +239,15 @@ const put = (into, coll, did, rkey, value) => {
     delete e[field]
   }
   e.seen_at = new Date().toISOString()
-  if (e.server || e.captains) into.set(k, e)
+  if (anySlot(e)) into.set(k, e)
   else into.delete(k)
 }
 const unput = (into, coll, did, rkey) => {
   const k = key(did, rkey)
   const e = into.get(k)
   if (!e) return
-  delete e[coll === CAPTAINS ? 'captains' : 'server']
-  if (!e.server && !e.captains) into.delete(k)
+  delete e[SLOT[coll]]
+  if (!anySlot(e)) into.delete(k)
 }
 const dropDid = (into, did) => {
   for (const k of [...into.keys()]) if (k.startsWith(`${did}/`)) into.delete(k)
@@ -219,11 +256,19 @@ const dropDid = (into, did) => {
 // ---- output: the file ----------------------------------------------------
 let lastWritten = ''
 const writeOut = () => {
-  // the base and its captains, joined: servers.json's shape, plus did /
-  // uri / seen_at, and standing always present (sockcore reads it)
+  // the base, its captains and its build, joined: servers.json's shape,
+  // plus did / uri / seen_at, and standing always present (sockcore reads it)
   const servers = listed(known)
     .sort((a, b) => (a.did === b.did ? a.rkey.localeCompare(b.rkey) : a.did.localeCompare(b.did)))
-    .map((e) => ({ ...e.server, standing: [], ...(e.captains ?? {}), did: e.did, uri: e.uri, seen_at: e.seen_at }))
+    .map((e) => ({
+      ...e.server,
+      standing: [],
+      ...(e.captains ?? {}),
+      ...(e.build ?? {}),
+      did: e.did,
+      uri: e.uri,
+      seen_at: e.seen_at,
+    }))
   // seen_at moves on every rescan; only rewrite for a change worth one
   const shape = JSON.stringify(servers.map(({ seen_at, ...s }) => s))
   if (shape === lastWritten) return
@@ -405,10 +450,15 @@ const reposWithCollection = async () => {
 const fetchDid = async (into, did) => {
   const pds = await pdsOf(did)
   if (!pds) throw new Error(`${did} names no pds`)
-  const [servers, captains] = [await listAll(pds, did, NSID), await listAll(pds, did, CAPTAINS)]
+  const [servers, captains, builds] = [
+    await listAll(pds, did, NSID),
+    await listAll(pds, did, CAPTAINS),
+    await listAll(pds, did, BUILD),
+  ]
   dropDid(into, did)
   for (const r of servers) put(into, NSID, did, rkeyOf(r.uri), r.value)
   for (const r of captains) put(into, CAPTAINS, did, rkeyOf(r.uri), r.value)
+  for (const r of builds) put(into, BUILD, did, rkeyOf(r.uri), r.value)
 }
 
 // live changes that land while a backfill runs are applied to what it

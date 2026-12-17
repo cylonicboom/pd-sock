@@ -27,7 +27,8 @@ standing_file = "/srv/pd/standing.list"
 # end (across rotations) for CAPTAIN lines to learn who holds the chair.
 log_dir = "/srv/pd"
 
-# pd's api.json ({port, token, pid, proto}, written by pd at startup).
+# pd's api.json ({port, token, pid, proto, build, build_label, channel,
+# modset}, written by pd at startup; an older pd writes only the first four).
 # Optional. Without it, or if it cannot be read, there is no intercom:
 # the sidecar says so once and keeps working on files alone (no reload
 # nudge, no verdicts). Re-read on every nudge and on every subscribe
@@ -36,7 +37,8 @@ api_json = "/srv/pd/api.json"
 
 # auth's ed25519 public key, PEM (SubjectPublicKeyInfo). Optional, but
 # required when verify = "required": tickets in join events are checked
-# against it, offline. Nothing on this box ever talks to a PDS.
+# against it, offline. Nothing here talks to a PDS unless the build record
+# below is configured.
 auth_pubkey = "/srv/pd/auth.pub"
 
 # Where to write status.json: {instance, captain, captain_name,
@@ -55,3 +57,15 @@ poll_secs = 60
 #                "bad signature", "ticket expired", ...).
 # Needs api_json and auth_pubkey to do anything.
 verify = "off"
+
+# The build record: which build pd runs (build, build_label, channel,
+# modset from api.json), written to the operator's repo as
+# institute.baeddel.net.build under `instance`, beside the server record.
+# Written when pd starts and again each time it restarts; a value pd gets
+# wrong is left out with a warning. All three keys or none; none (the
+# default) means no record is written and nothing talks to a PDS. Needs
+# api_json. The password file holds an app password (not the account
+# password), read at each write and never logged.
+#pds_url = "https://pds.example"
+#record_handle = "ops.example"
+#record_password_file = "/run/secrets/pds-app-password"

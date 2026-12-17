@@ -1,0 +1,22 @@
+{
+  "lexicon": 1,
+  "id": "institute.baeddel.net.build",
+  "description": "Which build a netplay server runs, beside its institute.baeddel.net.server record. fojo-only for now (ruled 2026-12-12); the fields may move to the open base later. NSID ruled 2026-12-17.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "Lives in the operator's repo under the same record key as the server it belongs to; the sidecar writes it from pd's api.json when pd starts. Names ids, never a download address: a browser looks a bundle id up in a signed release index. Without a server record beside it, it lists nothing.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "properties": {
+          "build": { "type": "string", "minLength": 64, "maxLength": 64, "description": "The release bundle id: sha256 of the bundle's manifest.json, 64 lowercase hex. Absent for a build with no published manifest." },
+          "build_label": { "type": "string", "maxLength": 64, "description": "The tag or commit, for people only; nothing compares it." },
+          "channel": { "type": "string", "maxLength": 16, "knownValues": ["stable", "test", "unpublished"], "description": "Which shelf the bundle is on, as pd checked its manifest's signature. unpublished when it carries none that verifies." },
+          "modset": { "type": "string", "minLength": 64, "maxLength": 64, "description": "The mod set id: a hash over every mounted mod in roster order, 64 lowercase hex." },
+          "updated_at": { "type": "string", "format": "datetime", "description": "When the sidecar last wrote this." }
+        }
+      }
+    }
+  }
+}

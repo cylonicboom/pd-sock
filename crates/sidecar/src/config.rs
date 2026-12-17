@@ -67,6 +67,8 @@ pub struct Config {
     /// How often to refresh servers.json.
     pub poll_secs: u64,
     pub verify: Verify,
+    /// Where the build record goes (`record::Writer`). `None`: not written.
+    pub record: Option<crate::record::Writer>,
 }
 
 /// The TOML file as written: every key optional so overrides can fill
@@ -84,6 +86,9 @@ pub struct RawConfig {
     pub status_file: Option<PathBuf>,
     pub poll_secs: Option<u64>,
     pub verify: Option<Verify>,
+    pub pds_url: Option<String>,
+    pub record_handle: Option<String>,
+    pub record_password_file: Option<PathBuf>,
 }
 
 /// Command-line / environment overrides. Same keys as the file.
@@ -119,6 +124,16 @@ pub struct Overrides {
     /// "off" or "required".
     #[arg(long, env = "SIDECAR_VERIFY")]
     pub verify: Option<Verify>,
+    /// The operator's PDS, for the build record. With record_handle and
+    /// record_password_file; all three or none.
+    #[arg(long, env = "SIDECAR_PDS_URL")]
+    pub pds_url: Option<String>,
+    /// The operator's handle or DID, to sign in as.
+    #[arg(long, env = "SIDECAR_RECORD_HANDLE")]
+    pub record_handle: Option<String>,
+    /// A file holding the operator's app password (e.g. /run/secrets/…).
+    #[arg(long, env = "SIDECAR_RECORD_PASSWORD_FILE")]
+    pub record_password_file: Option<PathBuf>,
 }
 
 impl RawConfig {
@@ -158,6 +173,16 @@ impl RawConfig {
         if o.verify.is_some() {
             self.verify = o.verify;
         }
+        if o.pds_url.is_some() {
+            self.pds_url.clone_from(&o.pds_url);
+        }
+        if o.record_handle.is_some() {
+            self.record_handle.clone_from(&o.record_handle);
+        }
+        if o.record_password_file.is_some() {
+            self.record_password_file
+                .clone_from(&o.record_password_file);
+        }
         self
     }
 
@@ -170,6 +195,36 @@ impl RawConfig {
                 )
             })
         }
+        let record = match (self.pds_url, self.record_handle, self.record_password_file) {
+            (None, None, None) => None,
+            (Some(pds_url), Some(handle), Some(password_file)) => {
+                if !source_is_url(&pds_url) {
+                    bail!("config: `pds_url` must be an http(s) address, not {pds_url:?}");
+                }
+                if handle.trim().is_empty() {
+                    bail!("config: `record_handle` is empty");
+                }
+                Some(crate::record::Writer {
+                    pds_url,
+                    handle,
+                    password_file,
+                })
+            }
+            (u, h, p) => {
+                let missing: Vec<&str> = [
+                    (u.is_none(), "pds_url"),
+                    (h.is_none(), "record_handle"),
+                    (p.is_none(), "record_password_file"),
+                ]
+                .into_iter()
+                .filter_map(|(m, k)| m.then_some(k))
+                .collect();
+                bail!(
+                    "config: the build record needs pds_url, record_handle and record_password_file together; missing {}",
+                    missing.join(", ")
+                );
+            }
+        };
         let cfg = Config {
             instance: need(self.instance, "instance")?,
             servers_url: need(self.servers_url, "servers_url")?,
@@ -181,6 +236,7 @@ impl RawConfig {
             status_file: need(self.status_file, "status_file")?,
             poll_secs: self.poll_secs.unwrap_or(DEFAULT_POLL_SECS),
             verify: self.verify.unwrap_or_default(),
+            record,
         };
         if cfg.instance.trim().is_empty() {
             bail!("config: `instance` is empty");
@@ -190,6 +246,9 @@ impl RawConfig {
         }
         if cfg.verify == Verify::Required && cfg.auth_pubkey.is_none() {
             bail!("config: verify = \"required\" needs `auth_pubkey`");
+        }
+        if cfg.record.is_some() && cfg.api_json.is_none() {
+            bail!("config: the build record is read from pd's api.json; set `api_json`");
         }
         Ok(cfg)
     }
@@ -298,6 +357,51 @@ status_file = "status.json"
         assert_eq!(c.poll_secs, 5);
         assert_eq!(c.verify, Verify::Off);
         assert_eq!(c.servers_url, "https://baeddel.institute/servers.json");
+    }
+
+    #[test]
+    fn the_build_record_is_off_by_default() {
+        let c = RawConfig::parse(FULL).unwrap().finish().unwrap();
+        assert!(c.record.is_none());
+    }
+
+    #[test]
+    fn the_build_record_takes_all_three() {
+        let text = format!(
+            "{FULL}pds_url = \"https://pds.example\"\nrecord_handle = \"ops.example\"\nrecord_password_file = \"/run/secrets/pds\"\n"
+        );
+        let c = RawConfig::parse(&text).unwrap().finish().unwrap();
+        let w = c.record.unwrap();
+        assert_eq!(w.pds_url, "https://pds.example");
+        assert_eq!(w.handle, "ops.example");
+        assert_eq!(w.password_file, Path::new("/run/secrets/pds"));
+    }
+
+    #[test]
+    fn the_build_record_names_what_is_missing() {
+        let text = format!("{FULL}pds_url = \"https://pds.example\"\n");
+        let err = RawConfig::parse(&text).unwrap().finish().unwrap_err();
+        let msg = err.to_string();
+        assert!(
+            msg.contains("record_handle") && msg.contains("record_password_file"),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn the_build_record_needs_api_json_and_a_url() {
+        let both = "pds_url = \"https://pds.example\"\nrecord_handle = \"ops\"\nrecord_password_file = \"pw\"\n";
+        let no_api = format!(
+            "{}{both}",
+            FULL.replace("api_json = \"/srv/pd/api.json\"\n", "")
+        );
+        let err = RawConfig::parse(&no_api).unwrap().finish().unwrap_err();
+        assert!(err.to_string().contains("api_json"), "{err}");
+        let bad = format!(
+            "{FULL}{}",
+            both.replace("https://pds.example", "pds.example")
+        );
+        assert!(RawConfig::parse(&bad).unwrap().finish().is_err());
     }
 
     #[test]

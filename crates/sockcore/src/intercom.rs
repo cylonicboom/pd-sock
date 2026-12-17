@@ -3,8 +3,9 @@
 //! The pd side is `port/src/net/netapi.c` in fojo-net. The grammar both ends
 //! speak:
 //!
-//! - pd writes `api.json` `{port, token, pid, proto}` (mode 0600) in its
-//!   run dir at startup.
+//! - pd writes `api.json` `{port, token, pid, proto, build, build_label,
+//!   channel, modset}` (mode 0600) in its run dir at startup. The last four
+//!   say which build it is (fojo-net netbuild.c); an older pd writes none.
 //! - in: one datagram per command, `<token> <id> <console line>`; the line
 //!   runs through `netConsoleExec` with the API as its origin, gated by
 //!   `Api.Allow`.
@@ -27,7 +28,7 @@ use thiserror::Error;
 use tokio::net::UdpSocket;
 
 /// Contents of pd's `api.json`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ApiInfo {
     pub port: u16,
     pub token: String,
@@ -35,6 +36,18 @@ pub struct ApiInfo {
     pub pid: u32,
     #[serde(default)]
     pub proto: u32,
+    /// Bundle id, 64 hex; empty when no manifest.json ships beside pd.
+    #[serde(default)]
+    pub build: String,
+    /// Tag or commit, for people.
+    #[serde(default)]
+    pub build_label: String,
+    /// "stable", "test" or "unpublished".
+    #[serde(default)]
+    pub channel: String,
+    /// Ordered mod set id, 64 hex.
+    #[serde(default)]
+    pub modset: String,
 }
 
 impl ApiInfo {
@@ -323,6 +336,7 @@ mod tests {
             token: "T".into(),
             pid: 0,
             proto: 93,
+            ..Default::default()
         };
         let ic = Intercom::connect(&info).await.unwrap();
         let server = tokio::spawn(async move {
@@ -357,6 +371,7 @@ mod tests {
             token: "T".into(),
             pid: 0,
             proto: 93,
+            ..Default::default()
         };
         let mut ic = Intercom::connect(&info).await.unwrap();
         ic.timeout = Duration::from_millis(20);
