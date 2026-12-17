@@ -1,0 +1,68 @@
+#!/bin/sh
+# fojo-lobby-facts - what each game server container is running. reads only.
+#   fojo-lobby-facts                 # both lobbies
+#   fojo-lobby-facts fojo-team-pd    # one
+#   fojo-lobby-facts -r ...          # the rows without the up/down line
+#                                    # (fojo-status and fojo-lobbies status
+#                                    # already print that one)
+#
+# per server: its protocol line, when its image was built and the container
+# made, its PD_ARGS, and the probe - in the order the three "on but silent"
+# causes were hit on 2026-12-11: is it switched on (--netprobe in PD_ARGS, or
+# Net.Probe=1 in /save/pd.ini), does this image have the probe in it at all,
+# has it written a line, and has anybody joined since the container was made
+# (no mission, no lines).
+#
+# `podman logs` is the current container only: counts are since it was made.
+# times are UTC.
+. "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/fojo-env.sh"
+rows=0
+if [ "${1:-}" = -r ]; then rows=1; shift; fi
+[ $# -gt 0 ] || set -- fojo-team-pd fojo-combatsim-pd fojo-progress-pd
+row() { printf '%-24s %s\n' "$1" "$2"; }
+insp() { "$PODMAN" inspect --format "$1" "$c" 2>/dev/null; }
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+
+for c in "$@"; do
+	st="$("$PODMAN" ps -a --filter "name=^$c\$" --format '{{.Status}}' 2>/dev/null | head -n 1)"
+	if [ -z "$st" ]; then row "$c" "not there"; continue; fi
+	[ "$rows" = 1 ] || row "$c" "$st"
+	"$PODMAN" logs "$c" > "$log" 2>&1 || true
+	n="${c#fojo-}"; n="${n%-pd}"
+
+	v="$(grep -a 'protocol' "$log" | tail -n 1 | tr -d '\r')"
+	row "  $n protocol" "${v:-no protocol line in its log yet}"
+
+	built="$("$PODMAN" image inspect --format '{{.Created}}' "$(insp '{{.Image}}')" 2>/dev/null)"
+	made="$(insp '{{.Created}}')"
+	[ -z "$built" ] || built="$(utc "$built" '%Y-%m-%d %H:%M:%SZ')"
+	[ -z "$made" ] || made="$(utc "$made" '%Y-%m-%d %H:%M:%SZ')"
+	row "  $n image" "$(insp '{{.ImageName}}') built ${built:-?}, container made ${made:-?}"
+
+	args="$(insp '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^PD_ARGS=//p')"
+	row "  $n args" "${args:-(no PD_ARGS)}"
+
+	on=
+	case " $args " in *" --netprobe "*) on="--netprobe" ;; esac
+	if [ -z "$on" ] && "$PODMAN" exec "$c" sed -n '/^\[Net\]/,/^\[/p' /save/pd.ini 2>/dev/null | tr -d '\r' | grep -q '^Probe=1$'; then
+		on="Net.Probe=1"
+	fi
+	has="$("$PODMAN" exec "$c" grep -c NETPROBE /usr/local/bin/pd 2>/dev/null || true)"
+	lines="$(grep -ac 'NETPROBE ' "$log" || true)"
+	joins="$(grep -ac ' joined' "$log" || true)"
+	starts="$(grep -ac 'starting in' "$log" || true)"
+	if [ -z "$on" ]; then
+		p="off (no --netprobe in PD_ARGS, no Net.Probe=1 in /save/pd.ini)"
+	elif [ "${has:-}" = 0 ]; then
+		p="on ($on) but this image has no probe in it: rebuild"
+	elif [ "${lines:-0}" -gt 0 ]; then
+		p="on ($on), $lines lines"
+	elif [ "${joins:-0}" -eq 0 ]; then
+		p="on ($on), silent: nobody has joined since the container was made"
+	else
+		p="on ($on), silent: $joins joined, $starts 'starting in', no probe line"
+	fi
+	[ -n "$has" ] || p="$p (could not look in the binary: container not running?)"
+	row "  $n probe" "$p"
+done

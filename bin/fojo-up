@@ -1,0 +1,10 @@
+#!/bin/sh
+# fojo-up - the stack and both lobbies. safe to run when they are already up.
+#   fojo-up          # compose up, then the lobbies
+#   fojo-up wait     # the same through boot.sh: waits for the tailnet address and the pds
+. "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/fojo-env.sh"
+cd "$FOJO_LAN" || exit 1
+if [ "${1:-}" = wait ]; then exec sh ./boot.sh; fi
+# podman-compose 1.0.6 prints "name already in use" for containers that exist
+# and then starts them: noise, not a failure
+"$PODMAN" compose -p "$FOJO_PROJECT" up -d && ./lobby.sh up cs

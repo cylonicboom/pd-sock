@@ -1,0 +1,15 @@
+[package]
+name = "listing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "the server list as data: the row shape, when a row counts as up, and the filters. no network, no clock, no files, so it builds for a browser too"
+
+# keep this list short. anything here has to build for wasm32-unknown-unknown
+# (ci builds it there), so no tokio, no reqwest, no key crates.
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }

@@ -1,0 +1,19 @@
+# what stays out of the pd image's build context (podman --ignorefile).
+# the context is a fojo-net checkout; most of it is build output and her
+# own saves, none of which belong in an image.
+.git
+build
+build-*
+build*/
+_inbox
+_to_delete
+paks
+eeprom.bin
+pd.ini
+basedir/data/saves-*
+basedir/data/pd.*.z64
+basedir/data/roms
+basedir/data/*.z64
+tools/nettest/runs
+run
+**/*.o

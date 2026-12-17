@@ -1,0 +1,46 @@
+# the fojo dedicated server, containerised.
+#
+# build with deploy/build-pd.sh, from a checkout of fojo-net you rsync'd to
+# the box (the repo is private and unpushed, so the source is a build
+# context, never a clone). the script drops deploy/entrypoint-pd.sh into
+# that context as .fojo-entrypoint.sh so one copy of it exists.
+#
+# the image holds the binary and nothing else of the game's: no ROM, no
+# basedir, no saves. /data is the basedir's data/ dir, mounted read-only
+# from the box; /save is the savedir volume (pd.ini, api.json, pd.log and
+# its forever-logs, saves, server_playlist.ini, standing.list).
+#
+# the build is the plain cmake build - the same two commands tools/deploy
+# runs - so nothing here depends on pdt. cmake names the binary for the arch
+# it built on (pd.x86_64 on the box, another suffix on an arm64 mac's
+# podman), so the install step takes whichever one is there.
+
+FROM docker.io/library/debian:bookworm AS build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential cmake pkg-config python3 \
+        libsdl2-dev libgl-dev zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+RUN cmake -S . -B build-image -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build build-image -j"$(nproc)" --target pd \
+    && install -m 0755 "$(find build-image -maxdepth 1 -type f -perm -u+x -name 'pd*.*' ! -name '*.map' | head -n 1)" /pd
+
+FROM docker.io/library/debian:bookworm-slim
+# xvfb + llvmpipe: the server renders for real until kai's headless tick is
+# ported (fojo-netplay-model, "still open"); one software-GL core per lobby.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        xvfb libgl1 libgl1-mesa-dri libsdl2-2.0-0 zlib1g \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -u 1000 -m -s /bin/bash pd \
+    && mkdir -p /data /save && chown pd:pd /save
+COPY --chmod=0755 --from=build /pd /usr/local/bin/pd
+# --chmod: the context file inherits the operator's umask (0600 on her mac) and the image runs as uid 1000
+COPY --chmod=0755 .fojo-entrypoint.sh /usr/local/bin/entrypoint-pd.sh
+COPY --chmod=0644 .fojo-playlist.ini /usr/local/share/fojo/server_playlist.ini
+USER pd
+WORKDIR /save
+VOLUME ["/save"]
+EXPOSE 27100/udp
+ENV PD_PORT=27100 PD_API_PORT=27101 PD_ARGS=""
+ENTRYPOINT ["/usr/local/bin/entrypoint-pd.sh"]

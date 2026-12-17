@@ -1,0 +1,16 @@
+# builds auth from the workspace. run from the repo root:
+#   podman build -f deploy/Dockerfile.auth -t fojo/auth:dev .
+FROM docker.io/library/rust:1-bookworm AS build
+WORKDIR /src
+COPY . .
+RUN cargo build --release -p auth --locked
+
+FROM docker.io/library/debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 --from=build /src/target/release/auth /usr/local/bin/auth
+# the signing key lives here; a fresh volume mounted on it takes this owner.
+RUN mkdir -p /var/lib/fojo-auth && chown 1000:1000 /var/lib/fojo-auth
+USER 1000:1000
+WORKDIR /var/lib/fojo-auth
+ENTRYPOINT ["/usr/local/bin/auth"]
+CMD ["serve"]

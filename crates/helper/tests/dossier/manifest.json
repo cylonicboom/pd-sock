@@ -1,0 +1,1 @@
+{"commit":"abc","files":[{"path":"data/\u00e9\ud83d\ude00.txt","sha256":"8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4","size":2},{"exec":true,"path":"pd.x86_64","sha256":"8d1a978e876ce55710d5c4bc7b8f41232d200ede5bbb29d7370c3bc55d48a519","size":2}],"format":"fojo-dossier/1","label":"v0","platform":"x86_64-linux"}

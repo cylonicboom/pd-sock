@@ -1,0 +1,128 @@
+#!/bin/sh
+# fojo-lobbies - ON A LOBBIES-ONLY BOX: the two game servers and their
+# sidecars, with sign-in and the directory on another box's stack.
+#
+#   fojo-lobbies up        # fetch that stack's auth key, build pd if there is no image, start
+#   fojo-lobbies rebuild   # pd + sidecar images from what is on this box now, then down and up
+#   fojo-lobbies restart   # down and up, same images (new args or settings)
+#                          # both give podman fresh locks between down and up (podman system renumber)
+#   fojo-lobbies down
+#   fojo-lobbies freeports [-n]  # end binds a dead lobby left on the game ports (bin/fojo-freeports); up runs it too
+#   fojo-lobbies status    # the four containers, each server's facts (bin/fojo-lobby-facts), its directory entry
+#   fojo-lobbies logs [team|team-sidecar|arena|arena-sidecar|progress|progress-sidecar] [podman logs options]
+#
+# settings (the environment, else lan/environment, else /etc/environment):
+#   LAN_DOMAIN   required: the stack these lobbies sign in against (auth.<domain>)
+#   BIND_ADDR    the one address the game ports bind to; unset = every address
+#   FOJO_NET     the game checkout: source of the pd image, and basedir/data
+#                (the ROM, the mods) mounted read-only. default: ../fojo-net
+#   FOJO_LOBBY   this box's short name in the directory; default `hostname -s`.
+#                the lobbies are <name>-team, <name>-combatsim and
+#                <name>-progress (campaign progression, no unlocks) there
+#   PD_EXTRA_ARGS  more flags for both servers, e.g. --netprobe
+. "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/fojo-env.sh"
+set -eu
+D="$LAN_DOMAIN"
+[ "$D" != fojo.lan ] || { echo "fojo-lobbies: LAN_DOMAIN is not set (the stack to sign in against)" >&2; exit 1; }
+FOJO_NET="${FOJO_NET:-$(dirname "$FOJO_SOCK")/fojo-net}"
+FOJO_LOBBY="${FOJO_LOBBY:-$(hostname -s 2>/dev/null || hostname)}"
+export PD_BASEDIR="$FOJO_NET/basedir/data"
+export SERVERS_URL="https://auth.$D/fojo/servers.json" VERIFY=required
+export TEAM_INSTANCE="$FOJO_LOBBY-team" COMBATSIM_INSTANCE="$FOJO_LOBBY-combatsim" PROGRESS_INSTANCE="$FOJO_LOBBY-progress"
+export TEAM_NAME="Friends of Joanna - Team Missions ($FOJO_LOBBY)"
+export COMBATSIM_NAME="Friends of Joanna - Combat Simulator ($FOJO_LOBBY)"
+export PROGRESS_NAME="Friends of Joanna - Campaign Progression ($FOJO_LOBBY)"
+export PD_EXTRA_ARGS="${PD_EXTRA_ARGS:-}"
+cd "$FOJO_SOCK/deploy"
+
+# rootless podman keeps its state in /run/user/<uid>. that folder can go away
+# while the box stays up, and podman then fails "lstat /run/user/N". remake it
+# (sudo -n never asks for a password) or say how
+r="/run/user/$(id -u)"
+if [ ! -d "$r" ]; then
+	if sudo -n install -d -m 0700 -o "$(id -u)" -g "$(id -g)" "$r" 2>/dev/null; then
+		echo "fojo-lobbies: remade $r, podman's runtime folder was gone"
+	else
+		echo "fojo-lobbies: $r is gone, so podman can't run. remake it, then run this again:" >&2
+		echo "  sudo install -d -m 0700 -o $(id -u) -g $(id -g) $r" >&2
+		exit 1
+	fi
+fi
+
+# a remade runtime folder makes podman start over as after a reboot while its
+# old locks are still in /dev/shm ("acquiring lock N for volume: file exists").
+# renumber hands out fresh locks. it is only safe with nothing running
+renumber() {
+	if [ -z "$("$PODMAN" ps -q 2>/dev/null)" ]; then
+		"$PODMAN" system renumber
+	else
+		echo "fojo-lobbies: containers still running, not renumbering podman's locks" >&2
+	fi
+}
+
+compose() { "$PODMAN" compose -f compose.yaml -f compose.lobbies.yaml "$@"; }
+names="fojo-team-net fojo-combatsim-net fojo-progress-net fojo-team-pd fojo-team-sidecar fojo-combatsim-pd fojo-combatsim-sidecar fojo-progress-pd fojo-progress-sidecar"
+
+up() {
+	[ -d "$PD_BASEDIR" ] || { echo "fojo-lobbies: no $PD_BASEDIR (set FOJO_NET; the ROM and mods live there)" >&2; exit 1; }
+	# the sidecars pin the stack's auth key from a file
+	mkdir -p secrets
+	curl -fsS -m 15 "https://auth.$D/pubkey" > secrets/auth.pub.new
+	mv secrets/auth.pub.new secrets/auth.pub
+	"$PODMAN" image exists "${PD_IMAGE:-fojo/pd:dev}" || ./build-pd.sh "$FOJO_NET"
+	# a lobby that went away badly can leave its rootlessport holding the
+	# game port, and compose then fails every holder on "address already in
+	# use". the lobbies' own running holders are left as they are
+	PODMAN="$PODMAN" "$FOJO_SOCK/bin/fojo-freeports"
+	# podman-compose 1.0.6 prints "name already in use" for containers that
+	# exist and then starts them: noise, not a failure
+	compose up -d
+	echo "lobbies: $TEAM_INSTANCE udp ${BIND_ADDR:-0.0.0.0}:27100, $COMBATSIM_INSTANCE udp ${BIND_ADDR:-0.0.0.0}:27110, $PROGRESS_INSTANCE udp ${BIND_ADDR:-0.0.0.0}:27120 (no unlocks), signing in against auth.$D"
+}
+
+case "${1:-}" in
+up) up ;;
+down) keep_logs; compose down ;;
+freeports) shift; PODMAN="$PODMAN" exec "$FOJO_SOCK/bin/fojo-freeports" "$@" ;;
+restart) keep_logs; compose down || true; renumber; up ;;
+rebuild)
+	./build-pd.sh "$FOJO_NET"
+	"$PODMAN" build -f Dockerfile.sidecar -t fojo/sidecar:dev ..
+	# an existing container keeps its old image and args: down first
+	keep_logs
+	compose down || true   # nothing to take down on a first run
+	renumber
+	up
+	;;
+status)
+	for c in $names; do
+		s="$("$PODMAN" ps -a --filter "name=^$c\$" --format '{{.Status}}' 2>/dev/null | head -n 1)"
+		printf '%-24s %s\n' "$c" "${s:-not there}"
+	done
+	"$FOJO_SOCK/bin/fojo-lobby-facts" -r
+	dir="$(curl -fsS --max-time 6 "$SERVERS_URL" 2>/dev/null || true)"
+	for i in "$TEAM_INSTANCE" "$COMBATSIM_INSTANCE" "$PROGRESS_INSTANCE"; do
+		case "$dir" in
+		'') printf '%-24s %s\n' "$i" "NO ANSWER from $SERVERS_URL" ;;
+		*"\"$i\""*) printf '%-24s %s\n' "$i" "listed in the directory" ;;
+		*) printf '%-24s %s\n' "$i" "NOT in the directory (add it to lan/servers.seed.json on the stack's box and restart the stack)" ;;
+		esac
+	done
+	;;
+logs)
+	shift
+	n="${1:-team}"; [ $# -gt 0 ] && shift
+	case "$n" in
+	team|lobby) c=fojo-team-pd ;;
+	team-sidecar) c=fojo-team-sidecar ;;
+	arena|cs|combatsim) c=fojo-combatsim-pd ;;
+	arena-sidecar) c=fojo-combatsim-sidecar ;;
+	progress|campaign) c=fojo-progress-pd ;;
+	progress-sidecar) c=fojo-progress-sidecar ;;
+	*) echo "usage: fojo-lobbies logs [team|team-sidecar|arena|arena-sidecar|progress|progress-sidecar] [podman logs options]" >&2; exit 2 ;;
+	esac
+	[ $# -gt 0 ] || set -- --tail 40
+	exec "$PODMAN" logs "$@" "$c"
+	;;
+*) echo "usage: fojo-lobbies up|down|restart|rebuild|freeports|status|logs" >&2; exit 2 ;;
+esac

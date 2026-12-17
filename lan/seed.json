@@ -1,0 +1,9 @@
+[
+  {"handle": "joanna.fojo.lan", "password": "joanna-pass", "note": "a player"},
+  {"handle": "velvet.fojo.lan", "password": "velvet-pass", "note": "a player"},
+  {"handle": "mikado.fojo.lan", "password": "mikado-pass", "note": "a player"},
+  {"handle": "poplin.fojo.lan", "password": "poplin-pass", "note": "a player"},
+  {"handle": "calico.fojo.lan", "password": "calico-pass", "note": "a player"},
+  {"handle": "willow.fojo.lan", "password": "willow-pass", "note": "a player"},
+  {"handle": "ops.fojo.lan", "password": "ops-pass", "note": "the operator account: servers.json / the server record live in this repo"}
+]

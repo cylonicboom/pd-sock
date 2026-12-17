@@ -1,0 +1,25 @@
+{
+  "lexicon": 1,
+  "id": "institute.baeddel.net.server",
+  "description": "A netplay server announcing itself: the open base any port writes (the Perfect Dark PC port, fojo, pdz, Project Midas). NSID ruled 2026-12-03.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "Lives in the operator's repo; the record key is the server's name. A browser lists it and, from game and client, says whether this install can join. Port-specific extras live in records of their own under the same key (institute.baeddel.net.captains). Spoofing a host is an accepted risk; a game's direct query is what says a server is up.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": ["host", "game", "client"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 64, "description": "The instance name. Equal to the record key; a reader goes by the key." },
+          "host": { "type": "string", "maxLength": 253 },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 27100 },
+          "game": { "type": "string", "maxLength": 32, "knownValues": ["pd", "ge"], "description": "Which game: Perfect Dark, GoldenEye. Lowercase letters, digits and '-'." },
+          "client": { "type": "string", "maxLength": 32, "knownValues": ["fojo", "pd-port", "pdz", "midas"], "description": "Which port or fork the server runs. Lowercase letters, digits and '-'." },
+          "proto": { "type": "integer", "minimum": 0, "description": "The client's own network protocol version. Comparable only between servers and players of the same client." },
+          "updated_at": { "type": "string", "format": "datetime", "description": "When the operator last wrote this. A browser can call a server stale by it." }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "lexicon": 1,
+  "id": "institute.baeddel.net.captains",
+  "description": "Who may run a netplay server's lobby, beside its institute.baeddel.net.server record. Optional; any port may write it.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "Lives in the operator's repo under the same record key as the server it belongs to. Without a server record beside it, it lists nothing.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "properties": {
+          "standing": {
+            "type": "array",
+            "maxLength": 64,
+            "items": { "type": "string", "maxLength": 256 },
+            "description": "Standing captains: account:<did> or pk:<base64 ed25519>. uuid: entries are ignored."
+          },
+          "captain": { "type": "string", "maxLength": 256, "description": "The current chair's DID, when it has an account." },
+          "captain_name": { "type": "string", "maxLength": 64, "description": "The chair's in-game name when it has no account." },
+          "updated_at": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

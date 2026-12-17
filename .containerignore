@@ -1,0 +1,8 @@
+# image builds (deploy/Dockerfile.sidecar, deploy/Dockerfile.auth) use the
+# repo root as context; none of this belongs in it.
+/target
+/_inbox
+/.git
+/lan/node_modules
+/lan/data
+/lan/certs

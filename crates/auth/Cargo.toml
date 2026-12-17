@@ -1,0 +1,39 @@
+[package]
+name = "auth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "the one fojo service that talks to identity: runs the atproto OAuth dance and issues signed sign-in tickets"
+
+[dependencies]
+sockcore.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tokio.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+reqwest.workspace = true
+chrono.workspace = true
+ed25519-dalek.workspace = true
+base64.workspace = true
+rand.workspace = true
+
+axum = "0.8"
+url = "2"
+
+# atproto OAuth. default-features off so atrium does not drag in reqwest's
+# native-tls; we hand it our own rustls reqwest client instead.
+atrium-oauth = { version = "0.2.0", default-features = false }
+atrium-identity = "0.2.0"
+atrium-api = { version = "0.26.0", default-features = false, features = ["agent"] }
+atrium-common = "0.1.4"
+atrium-xrpc = "0.12.4"
+hickory-resolver = "0.24"
+
+[dev-dependencies]
+tempfile.workspace = true
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

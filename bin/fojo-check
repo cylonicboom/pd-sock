@@ -1,0 +1,4 @@
+#!/bin/sh
+# fojo-check - is the box up and answering? lan/check.sh, from anywhere.
+. "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/fojo-env.sh"
+exec "$FOJO_LAN/check.sh" "$@"

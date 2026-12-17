@@ -1,0 +1,43 @@
+# lan/environment.sample - the box's settings. two ways to use it:
+#
+#   on the box, for good:  put the uncommented lines in /etc/environment
+#                          (plain NAME=value: no quotes, no $(...), no export).
+#                          a login reads that file through PAM, fojo.service
+#                          reads it through EnvironmentFile, and the bin/fojo-*
+#                          scripts read it when the shell has no LAN_DOMAIN.
+#   in a checkout:         cp lan/environment.sample lan/environment and edit;
+#                          the bin/fojo-* scripts read that first. it is not
+#                          tracked and fojo-push does not copy it.
+#
+# a changed line takes effect at the next login (PAM) and the next
+# fojo-restart (the containers get their settings when they are created).
+
+# the names: pds.<domain>, plc.<domain>, auth.<domain>, lobby.<domain>, ...
+# lan/certs/ must hold a certificate for *.<domain> (realcert.sh).
+LAN_DOMAIN=lan.example.org
+
+# the one address :443 and the lobbies' udp ports bind to. on a tailnet box
+# this is its tailscale address (`tailscale ip -4`), which keeps everything
+# off the public interface. leave it out to bind every address (0.0.0.0).
+BIND_ADDR=100.64.0.1
+
+# the fojo-net checkout: source of the pd image, and basedir/data (the ROM,
+# the mods) mounted read-only into the lobbies. default: ../fojo-net.
+FOJO_NET=/srv/fojo/fojo-net
+
+# -- discovery's inputs. both unset: the bot reads the pds's own firehose
+# and needs nothing else. set, discovery depends on that box being up.
+
+# a relay's base address: the bot backfills from it and, with no jetstream,
+# follows its firehose. the stack also announces the pds to it at every boot.
+#DISCOVERY_INPUT=http://100.64.0.2:2470
+
+# a jetstream's base address: live changes come from it as hints, each one
+# confirmed by reading the repo's own pds. needs DISCOVERY_INPUT too on a
+# rehearsal (the relay is where the bot learns which repos exist).
+#DISCOVERY_JETSTREAM=http://100.64.0.2:6008
+
+# -- rarely needed
+#LAN_HTTPS_PORT=443
+#PODMAN=podman
+#FOJO_PROJECT=fojo-real

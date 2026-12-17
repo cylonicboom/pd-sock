@@ -1,0 +1,13 @@
+{
+  "name": "fojo-lan",
+  "private": true,
+  "type": "module",
+  "description": "a LAN-only atproto stack (PLC + PDS) for prototyping fojo-sock against",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@atproto/dev-env": "0.7.0",
+    "multiformats": "^13"
+  }
+}

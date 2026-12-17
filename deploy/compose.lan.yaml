@@ -1,0 +1,93 @@
+# the Team Missions lobby from compose.yaml, moved onto the LAN stack: it
+# joins the `fojo-lan` network that lan/compose.yaml made, its sidecar reads
+# the directory the LAN box publishes and trusts the LAN's CA, and joins have
+# to bring a ticket from the LAN's auth.
+#
+#   lan/lobby.sh up        # fetches auth's key, builds what is missing, starts it
+#   lan/lobby.sh down
+#
+# or by hand, from deploy/, with the LAN box already up:
+#   curl --cacert ../lan/certs/rootCA.pem --resolve auth.fojo.lan:443:127.0.0.1 \
+#        https://auth.fojo.lan/pubkey > secrets/auth.pub
+#   PD_BASEDIR=~/src/pd/friends-of-joanna/fojo-net/basedir/data \
+#   podman compose -f compose.yaml -f compose.lan.yaml up -d team-pd team-sidecar
+#
+# both lobbies are named here, so both land on the fojo-lan network and read
+# the LAN's directory. lan/lobby.sh starts the team one; `lobby.sh up cs`
+# starts the combat simulator one beside it (udp 27110).
+#
+# run on the mac 2026-12-01: a client joined on a ticket, the sidecar
+# accepted it by DID, a mission was played (lan/README.md, "verified").
+
+services:
+  team-pd:
+    environment:
+      # no --team-wait: a joiner lands in the hub and the mission starts when
+      # everyone is ready, not the moment the first player connects
+      # --netprobe: NETPROBE lines in the server's log for loose weapons and
+      # thrown things (fojo-net netprobe.c). a debugging switch: take it out
+      # again when the drop / throw reports are closed
+      PD_ARGS: "--team 0 --team-roles c,b,c,c,c --verify required --netprobe"
+      # captains on: the directory's standing list means something here
+      PD_CAPTAIN_ENABLE: "1"
+    networks:
+      lan:
+        aliases:
+          - lobby.${LAN_DOMAIN:-fojo.lan}
+
+  team-sidecar:
+    environment:
+      SIDECAR_SERVERS_URL: https://auth.${LAN_DOMAIN:-fojo.lan}/fojo/servers.json
+      SIDECAR_INSTANCE: lan-team      # its name in lan/servers.seed.json
+      SIDECAR_VERIFY: required
+      FOJO_CA_BUNDLE: /ca/rootCA.pem
+    volumes:
+      - ../lan/certs:/ca:ro
+
+  # the combat simulator lobby, same rules: sign-in required, the LAN's
+  # directory, its own name on the network. written 2026-12-02, not yet run.
+  combatsim-pd:
+    environment:
+      PD_ARGS: "--playlist /save/server_playlist.ini --verify required"
+      # captains on, as on the team lobby: without it the server reports no
+      # rights and nobody is shown the lobby's Captain... menu
+      PD_CAPTAIN_ENABLE: "1"
+    networks:
+      lan:
+        aliases:
+          - arena.${LAN_DOMAIN:-fojo.lan}
+
+  combatsim-sidecar:
+    environment:
+      SIDECAR_SERVERS_URL: https://auth.${LAN_DOMAIN:-fojo.lan}/fojo/servers.json
+      SIDECAR_INSTANCE: lan-combatsim   # its name in lan/servers.seed.json
+      SIDECAR_VERIFY: required
+      FOJO_CA_BUNDLE: /ca/rootCA.pem
+    volumes:
+      - ../lan/certs:/ca:ro
+
+  # the campaign progression lobby (compose.yaml: --no-unlock-all, its own
+  # save). `lobby.sh up progress` starts it (udp 27120). written 2026-12-11,
+  # not yet run.
+  progress-pd:
+    environment:
+      PD_ARGS: "--team 0 --team-roles c,b,c,c,c --no-unlock-all --verify required"
+      PD_CAPTAIN_ENABLE: "1"
+    networks:
+      lan:
+        aliases:
+          - progress.${LAN_DOMAIN:-fojo.lan}
+
+  progress-sidecar:
+    environment:
+      SIDECAR_SERVERS_URL: https://auth.${LAN_DOMAIN:-fojo.lan}/fojo/servers.json
+      SIDECAR_INSTANCE: lan-progress   # its name in lan/servers.seed.json
+      SIDECAR_VERIFY: required
+      FOJO_CA_BUNDLE: /ca/rootCA.pem
+    volumes:
+      - ../lan/certs:/ca:ro
+
+networks:
+  lan:
+    external: true
+    name: fojo-lan

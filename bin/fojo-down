@@ -1,0 +1,14 @@
+#!/bin/sh
+# fojo-down - stop it.
+#   fojo-down          # the lobbies, then the stack
+#   fojo-down stack    # the stack only; the lobbies keep running
+#   fojo-down lobbies  # the lobbies only
+# accounts, keys and saves live in podman volumes and survive this.
+. "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/fojo-env.sh"
+cd "$FOJO_LAN" || exit 1
+case "${1:-all}" in
+all) keep_logs; ./lobby.sh down; "$PODMAN" compose -p "$FOJO_PROJECT" down ;;
+stack) keep_logs; "$PODMAN" compose -p "$FOJO_PROJECT" down ;;
+lobbies) keep_logs; ./lobby.sh down ;;
+*) echo "usage: fojo-down [stack|lobbies]" >&2; exit 2 ;;
+esac

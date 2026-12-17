@@ -1,0 +1,15 @@
+# deploy/push.conf.example - copy to deploy/push.local.conf (the default box)
+# or deploy/push.<name>.conf (`fojo-push -t <name>`). both are gitignored.
+# sourced as shell; push.local.conf is read last and wins.
+#
+# the stack's box, or a lobbies-only box with FOJO_BOX_KIND=lobbies
+: "${FOJO_BOX:=you@your-box}"
+: "${FOJO_BOX_DIR:=/srv/fojo/fojo-sock}"
+: "${FOJO_BOX_KIND:=stack}"
+# NAME=value words for the scripts there, on a box with no
+# /etc/environment or lan/environment of ours
+: "${FOJO_REMOTE_ENV:=}"
+# the game (fojo-net's tools/deploy/deploy push reads these)
+#export DEPLOY_HOST=your-box
+#export DEPLOY_USER=you
+#export DEPLOY_DIR=/srv/fojo/fojo-net

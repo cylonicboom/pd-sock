@@ -1,0 +1,43 @@
+# lan/Caddyfile — the TLS front for the LAN stack. one Caddy, three names,
+# all on :443, certs from mkcert (see up.sh). the PDS insists on
+# https://<hostname> with no port, which is why this exists at all.
+#
+# names are placeholders for the real ones; up.sh substitutes $LAN_DOMAIN.
+#
+# every name is served on :443 and, when LAN_HTTPS_PORT is something else,
+# on that port too (at 443 the two addresses are one and caddy folds them).
+# the second port is for boxes that cannot have :443, rootless podman
+# first; :443 stays because handle resolution has no way to name a port.
+
+pds.{$LAN_DOMAIN}, pds.{$LAN_DOMAIN}:{$LAN_HTTPS_PORT:443} {
+	tls certs/lan.pem certs/lan-key.pem
+	reverse_proxy localhost:{$PDS_PORT:2583}
+}
+
+plc.{$LAN_DOMAIN}, plc.{$LAN_DOMAIN}:{$LAN_HTTPS_PORT:443} {
+	tls certs/lan.pem certs/lan-key.pem
+	reverse_proxy localhost:{$PLC_PORT:2582}
+}
+
+auth.{$LAN_DOMAIN}, auth.{$LAN_DOMAIN}:{$LAN_HTTPS_PORT:443} {
+	tls certs/lan.pem certs/lan-key.pem
+	# the operator's https host also publishes the directory: this is
+	# baeddel.institute/fojo/servers.json in the real thing. stack.mjs
+	# writes the file under $LAN_DATA/public.
+	handle /fojo/* {
+		root * {$LAN_PUBLIC:data/public}
+		file_server
+	}
+	handle {
+		reverse_proxy localhost:{$AUTH_PORT:8787}
+	}
+}
+
+# any other name under the domain is a handle: the PDS answers
+# /.well-known/atproto-did for the handles it hosts, so a resolver that
+# goes the spec route (DNS TXT, then https well-known) lands here. needs
+# a hosts entry per handle on the resolving box, or a wildcard in dnsmasq.
+*.{$LAN_DOMAIN}, *.{$LAN_DOMAIN}:{$LAN_HTTPS_PORT:443} {
+	tls certs/lan.pem certs/lan-key.pem
+	reverse_proxy localhost:{$PDS_PORT:2583}
+}

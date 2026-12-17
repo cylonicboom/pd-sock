@@ -1,0 +1,14 @@
+/target
+**/*.rs.bk
+*.local.toml
+*.pem
+*.key
+ticket.json
+api.json
+/deploy/secrets/
+.DS_Store
+_inbox/
+# a checkout's own settings (lan/environment.sample) and push targets
+/lan/environment
+/deploy/push.*.conf
+/lan/servers.seed.local.json

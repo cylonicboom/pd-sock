@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "servers": [
+    {
+      "name": "lan-team",
+      "host": "lobby.fojo.lan",
+      "port": 27100,
+      "proto": 96,
+      "standing": [
+        "joanna.fojo.lan"
+      ]
+    },
+    {
+      "name": "lan-combatsim",
+      "host": "arena.fojo.lan",
+      "port": 27110,
+      "proto": 96,
+      "standing": [
+        "joanna.fojo.lan"
+      ]
+    },
+    {
+      "name": "lan-progress",
+      "host": "progress.fojo.lan",
+      "port": 27120,
+      "proto": 96,
+      "standing": [
+        "joanna.fojo.lan"
+      ]
+    }
+  ]
+}

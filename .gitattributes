@@ -1,0 +1,2 @@
+# the signature and the id are over these exact bytes
+crates/helper/tests/dossier/* -text

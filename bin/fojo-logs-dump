@@ -1,0 +1,107 @@
+#!/bin/sh
+# fojo-logs-dump - ON A BOX: every fojo container's log, raw, into one folder
+# that fojo-logs-pull then copies away. it never deletes and never trims.
+#
+#   fojo-logs-dump          # into _inbox/logs in this checkout (FOJO_LOG_SPOOL)
+#
+# per container that exists, <spool>/<container>/:
+#   podman.<when the container was made, UTC>.log
+#             `podman logs -t`: stdout and stderr since the container was
+#             made, each line stamped by podman. the stamp is the only wall
+#             clock the game's lines get. a remade container starts a new file
+#             and the old one stays.
+#   pd.log, pd.log.<stamp>Z, xvfb.txt     (the two game servers only)
+#             the game's own log from the lobby's volume, and the rotations
+#             the game keeps beside it. a rotation already here at the same
+#             size is not copied again.
+#             at most the newest FOJO_LOG_ROTATIONS (40) of them; `all` for
+#             every one.
+# and <spool>/host/fojo-relay.log, fojo-jetstream.log where the box has them
+# in /var/log, and <spool>/FACTS.txt: fojo-lobby-facts as of this dump; FACTS.log keeps
+# every one.
+#
+# nothing else leaves /save: not pd.ini, not api.json, not the paks.
+. "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/fojo-env.sh"
+set -u
+out="${FOJO_LOG_SPOOL:-$FOJO_SOCK/_inbox/logs}"
+mkdir -p "$out"
+size() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
+got=0
+for c in fojo-team-pd fojo-team-sidecar fojo-combatsim-pd fojo-combatsim-sidecar \
+	fojo-progress-pd fojo-progress-sidecar \
+	fojo-lan-front fojo-lan-stack fojo-lan-auth fojo-lan-discovery; do
+	made="$("$PODMAN" inspect --format '{{.Created}}' "$c" 2>/dev/null)"
+	[ -n "$made" ] || continue
+	made="$(utc "$made" '%Y%m%d-%H%M%SZ' | tr -d ':' | tr ' ' '-')"
+	got=$((got + 1))
+	d="$out/$c"
+	mkdir -p "$d"
+	if "$PODMAN" logs -t "$c" > "$d/.podman.new" 2>&1; then
+		mv "$d/.podman.new" "$d/podman.$made.log"
+	else
+		echo "dump: $c: podman logs failed (left $d/.podman.new)" >&2
+	fi
+	case "$c" in *-pd) ;; *) continue ;; esac
+	# the volume from the host when this user can read it (rootless: root in
+	# the container is this user), else through the container, which then
+	# has to be running
+	src="$("$PODMAN" inspect --format '{{range .Mounts}}{{if eq .Destination "/save"}}{{.Source}}{{end}}{{end}}' "$c" 2>/dev/null)"
+	if [ -n "$src" ] && [ -r "$src/pd.log" ]; then
+		names="$(cd "$src" && for f in pd.log pd.log.*Z xvfb.txt; do [ -f "$f" ] && echo "$f"; done)"
+		fetch() { cat "$src/$1"; }
+		fsize() { size "$src/$1"; }
+		how="the volume, $src"
+	else
+		names="$("$PODMAN" exec "$c" sh -c 'cd /save && for f in pd.log pd.log.*Z xvfb.txt; do [ -f "$f" ] && echo "$f"; done' 2>/dev/null | tr -d '\r')"
+		fetch() { "$PODMAN" exec "$c" cat "/save/$1"; }
+		fsize() { "$PODMAN" exec "$c" sh -c "wc -c < '/save/$1'" 2>/dev/null | tr -d ' \r'; }
+		how="podman exec (the volume at '${src:-?}' is not readable from here)"
+	fi
+	# say what came out of /save every time: a lobby with no pd.log copied
+	# must not look like a lobby that was fine
+	# no `ls pd.log*` above: with enough rotations the names do not fit on a
+	# command line and ls says nothing at all (the linode's team lobby,
+	# 2026-12-11). and that many are not all copied: the newest
+	# FOJO_LOG_ROTATIONS (40; `all` for every one), counted out loud.
+	nrot="$(printf '%s\n' "$names" | grep -c 'Z$' || true)"
+	keep="${FOJO_LOG_ROTATIONS:-40}"
+	if [ "$keep" != all ] && [ "$nrot" -gt "$keep" ]; then
+		names="$(printf '%s\n' "$names" | grep -v 'Z$'; printf '%s\n' "$names" | grep 'Z$' | sort | tail -n "$keep")"
+		echo "dump: $c: $nrot rotated logs in /save, taking the newest $keep (FOJO_LOG_ROTATIONS=all for every one)"
+	fi
+	new=0 kept=0 failed=0
+	for f in $names; do
+		case "$f" in
+		pd.log.*Z) if [ -f "$d/$f" ] && [ "$(size "$d/$f")" = "$(fsize "$f")" ]; then kept=$((kept + 1)); continue; fi ;;
+		esac
+		if fetch "$f" > "$d/.file.new"; then
+			mv "$d/.file.new" "$d/$f"
+			new=$((new + 1))
+		else
+			echo "dump: $c: could not read /save/$f" >&2
+			failed=$((failed + 1))
+		fi
+	done
+	echo "dump: $c: /save by $how: $new copied, $kept already here, $failed failed"
+	[ $((new + kept)) -gt 0 ] || echo "dump: $c: NOTHING from /save - names listed: '$(echo $names)'" >&2
+done
+# what runs on the box itself, not in a container: the relay and the
+# jetstream under OpenRC (their OpenRC init scripts say where they log)
+for f in /var/log/fojo-relay.log /var/log/fojo-jetstream.log; do
+	[ -r "$f" ] || continue
+	mkdir -p "$out/host"
+	if cat "$f" > "$out/host/.file.new"; then
+		mv "$out/host/.file.new" "$out/host/$(basename "$f")"
+		echo "dump: host: $f"
+	fi
+done
+if [ "$got" = 0 ]; then
+	echo "dump: no fojo container on this box ($PODMAN ps -a shows none of ours)" >&2
+	exit 1
+fi
+{
+	echo "# $(hostname -s 2>/dev/null || hostname) at $(date -u +%Y%m%d-%H%M%SZ)"
+	"$FOJO_SOCK/bin/fojo-lobby-facts"
+} > "$out/FACTS.txt" 2>&1
+cat "$out/FACTS.txt" >> "$out/FACTS.log"
+echo "dump: $got container(s) -> $out"

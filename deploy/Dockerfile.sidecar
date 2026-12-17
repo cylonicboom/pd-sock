@@ -1,0 +1,13 @@
+# builds the sidecar from the workspace. run from the repo root:
+#   podman build -f deploy/Dockerfile.sidecar -t fojo/sidecar:dev .
+FROM docker.io/library/rust:1-bookworm AS build
+WORKDIR /src
+COPY . .
+RUN cargo build --release -p sidecar --locked
+
+FROM docker.io/library/debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 --from=build /src/target/release/sidecar /usr/local/bin/sidecar
+USER 1000:1000
+ENTRYPOINT ["/usr/local/bin/sidecar"]
+CMD ["run"]

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "servers": [
+    {
+      "name": "baeddel",
+      "host": "baeddel.institute",
+      "port": 27100,
+      "proto": 93,
+      "standing": [
+        "account:did:plc:REPLACE-WITH-A-REAL-DID",
+        "pk:REPLACE-WITH-A-BASE64-ED25519-PUBLIC-KEY"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,198 @@
+# lan/compose.yaml — the LAN stack as one box in podman, for when the real
+# LAN is somewhere else. the same PLC, PDS, caddy front and auth as up.sh,
+# with the same Caddyfile and the same stack.mjs.
+#
+# a box is a network namespace: `front` owns it, `stack` and `auth` join it,
+# so "localhost:2583" in the Caddyfile means what it means on salmacis. the
+# box sits on the `fojo-lan` network under every name it answers to; other
+# boxes (a lobby from deploy/compose.yaml, a bot) join that network and
+# find it by name. the Mac is the player's machine and comes in through the
+# published :443.
+#
+#   cd lan && mkdir -p certs && podman compose up -d --build
+#   podman compose logs -f stack          # "ready." when the accounts are seeded
+#   podman compose down                   # the volumes (accounts, DIDs, auth key) stay
+#
+# on the Mac, once:
+#   /etc/hosts   127.0.0.1  pds.fojo.lan plc.fojo.lan auth.fojo.lan ops.fojo.lan \
+#                           joanna.fojo.lan velvet.fojo.lan mikado.fojo.lan poplin.fojo.lan calico.fojo.lan willow.fojo.lan
+#   the CA is lan/certs/rootCA.pem (box-entry.sh mints it on first boot):
+#   FOJO_CA_BUNDLE for the helper, the keychain for a browser.
+#
+#   ./check.sh                           # one line per check, from both sides
+#   LAN_HTTPS_PORT=8443 podman compose up -d   # rootless on linux: README.md
+#
+# run end to end on 2026-12-01 under podman 4.9.3 + podman-compose 1.0.6 and
+# under docker compose, rootful and rootless (README.md, "verified"); not
+# yet on arm64 or with a Mac as the player. the box goes down and up as a whole: see
+# README.md before recreating a single service.
+
+services:
+  # the TLS front and the owner of the box's network namespace.
+  front:
+    image: docker.io/library/caddy:2
+    container_name: fojo-lan-front
+    hostname: apartment
+    working_dir: /lan
+    # box-entry.sh writes lan.pem last, so this file is the "certs are ready"
+    command: ["sh", "-c", "until [ -f certs/lan.pem ]; do sleep 1; done; exec caddy run --config Caddyfile --adapter caddyfile"]
+    restart: unless-stopped
+    environment:
+      LAN_DOMAIN: ${LAN_DOMAIN:-fojo.lan}
+      LAN_HTTPS_PORT: ${LAN_HTTPS_PORT:-443}
+      LAN_PUBLIC: /data/public
+    volumes:
+      - ./Caddyfile:/lan/Caddyfile:ro
+      - ./certs:/lan/certs:ro
+      - data:/data:ro    # stack.mjs writes public/fojo/servers.json here
+    ports:
+      # one port, the same on every side: the PDS writes it into every url it
+      # hands out, so inside the box, on the network and on the player's
+      # machine it has to be the same number. 443 unless LAN_HTTPS_PORT says
+      # otherwise (rootless podman on linux cannot publish below 1024).
+      # BIND_ADDR pins it to one address: the box's tailscale ip for a test
+      # only tailnet members can reach (default: every address, as before).
+      - "${BIND_ADDR:-0.0.0.0}:${LAN_HTTPS_PORT:-443}:${LAN_HTTPS_PORT:-443}"
+    networks:
+      lan:
+        # one alias per name in the Caddyfile, and one per handle in
+        # seed.json: there is no wildcard here, same as /etc/hosts.
+        aliases:
+          - pds.${LAN_DOMAIN:-fojo.lan}
+          - plc.${LAN_DOMAIN:-fojo.lan}
+          - auth.${LAN_DOMAIN:-fojo.lan}
+          - joanna.${LAN_DOMAIN:-fojo.lan}
+          - velvet.${LAN_DOMAIN:-fojo.lan}
+          - mikado.${LAN_DOMAIN:-fojo.lan}
+          - poplin.${LAN_DOMAIN:-fojo.lan}
+          - calico.${LAN_DOMAIN:-fojo.lan}
+          - willow.${LAN_DOMAIN:-fojo.lan}
+          - ops.${LAN_DOMAIN:-fojo.lan}
+    # "the box also has to resolve its own names" (README.md). stack and
+    # auth share this hosts file along with the namespace.
+    extra_hosts:
+      - "pds.${LAN_DOMAIN:-fojo.lan}:127.0.0.1"
+      - "plc.${LAN_DOMAIN:-fojo.lan}:127.0.0.1"
+      - "auth.${LAN_DOMAIN:-fojo.lan}:127.0.0.1"
+      - "joanna.${LAN_DOMAIN:-fojo.lan}:127.0.0.1"
+      - "velvet.${LAN_DOMAIN:-fojo.lan}:127.0.0.1"
+      - "mikado.${LAN_DOMAIN:-fojo.lan}:127.0.0.1"
+      - "poplin.${LAN_DOMAIN:-fojo.lan}:127.0.0.1"
+      - "calico.${LAN_DOMAIN:-fojo.lan}:127.0.0.1"
+      - "willow.${LAN_DOMAIN:-fojo.lan}:127.0.0.1"
+      - "ops.${LAN_DOMAIN:-fojo.lan}:127.0.0.1"
+
+  # the PLC and the PDS. lan/ is mounted read-only; box-entry.sh copies the
+  # sources into the `work` volume and installs node_modules there, so the
+  # Mac's own lan/node_modules (darwin builds, if there is one) is never used.
+  stack:
+    image: docker.io/library/node:22-bookworm
+    container_name: fojo-lan-stack
+    network_mode: "service:front"
+    command: ["sh", "/src/box-entry.sh"]
+    restart: unless-stopped
+    environment:
+      LAN_DOMAIN: ${LAN_DOMAIN:-fojo.lan}
+      LAN_HOST: pds.${LAN_DOMAIN:-fojo.lan}
+      LAN_HTTPS_PORT: ${LAN_HTTPS_PORT:-443}
+      LAN_HANDLES: .${LAN_DOMAIN:-fojo.lan}
+      LAN_DATA: /data
+      LAN_CERTS: /certs
+      # the relay to tell that this PDS is up; the bot's input, when it has one
+      LAN_RELAY: ${DISCOVERY_INPUT:-}
+    volumes:
+      - ./:/src:ro
+      - ./certs:/certs
+      - work:/lan
+      - data:/data
+    depends_on:
+      - front
+
+  # sign-in, as a real https client of the PDS (not the loopback dev client).
+  auth:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.auth
+    image: fojo/auth:dev
+    container_name: fojo-lan-auth
+    network_mode: "service:front"
+    # waits for the CA, then names itself and the plc with the box's port
+    # (no suffix at 443, so those urls are what they always were).
+    entrypoint:
+      - sh
+      - -c
+      - |
+        until [ -f /certs/rootCA.pem ]; do sleep 1; done
+        s=; [ "$$LAN_HTTPS_PORT" = 443 ] || s=":$$LAN_HTTPS_PORT"
+        export AUTH_PUBLIC_URL="https://auth.$$LAN_DOMAIN$$s" AUTH_PLC_URL="https://plc.$$LAN_DOMAIN$$s"
+        exec /usr/local/bin/auth serve
+    restart: unless-stopped
+    environment:
+      LAN_DOMAIN: ${LAN_DOMAIN:-fojo.lan}
+      LAN_HTTPS_PORT: ${LAN_HTTPS_PORT:-443}
+      AUTH_LISTEN: 127.0.0.1:8787
+      AUTH_SIGNING_KEY: /var/lib/fojo-auth/auth.key
+      FOJO_CA_BUNDLE: /certs/rootCA.pem
+      RUST_LOG: info
+    volumes:
+      - ./certs:/certs:ro
+      - authkey:/var/lib/fojo-auth
+    depends_on:
+      - front
+
+  # the discovery bot (discovery.mjs): reads the PDS's own firehose for
+  # <nsid>.server records and writes data/public/fojo/discovered.json,
+  # served at https://auth.<domain>/fojo/discovered.json, plus a list in
+  # ops' repo. it shares the box's namespace, so pds./plc. are this box's
+  # caddy on 127.0.0.1, under the same names and the same CA as everywhere
+  # else. it reuses the node_modules the stack container installed (same
+  # lock), and waits for them. DISCOVERY_PRIVATE_NET turns off the SSRF
+  # guard a public bot keeps: everything on a LAN is a private address.
+  # on salmacis it reads relay + jetstream instead; only its input changes.
+  discovery:
+    image: docker.io/library/node:22-bookworm
+    container_name: fojo-lan-discovery
+    network_mode: "service:front"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        until [ -f /certs/rootCA.pem ] && [ -f /lan/node_modules/.box-lock ] && [ -f /data/accounts.json ]; do sleep 2; done
+        cp /src/discovery.mjs /src/jetstream.mjs /lan/
+        s=; [ "$$LAN_HTTPS_PORT" = 443 ] || s=":$$LAN_HTTPS_PORT"
+        export DISCOVERY_PLC="https://plc.$$LAN_DOMAIN$$s"
+        export DISCOVERY_ACCOUNT_PDS="https://pds.$$LAN_DOMAIN$$s"
+        export DISCOVERY_SYNC="$${DISCOVERY_INPUT:-$$DISCOVERY_ACCOUNT_PDS}"
+        export DISCOVERY_ACCOUNT="ops.$$LAN_DOMAIN"
+        exec node /lan/discovery.mjs
+    restart: unless-stopped
+    environment:
+      LAN_DOMAIN: ${LAN_DOMAIN:-fojo.lan}
+      LAN_HTTPS_PORT: ${LAN_HTTPS_PORT:-443}
+      DISCOVERY_PASSWORD: ops-pass      # seed.json's; the LAN is not a secret
+      DISCOVERY_PRIVATE_NET: "1"
+      # the bot's input when it is not the PDS's own firehose: a relay's base
+      # address (salmacis: http://<its tailnet ip>:2470). unset = the PDS.
+      DISCOVERY_INPUT: ${DISCOVERY_INPUT:-}
+      # a jetstream to take live changes from, in place of the input's own
+      # firehose (salmacis: http://<its tailnet ip>:6008). unset = the firehose.
+      DISCOVERY_JETSTREAM: ${DISCOVERY_JETSTREAM:-}
+      DISCOVERY_OUT: /data/public/fojo/discovered.json
+      DISCOVERY_STATE: /data/discovery.json
+      NODE_EXTRA_CA_CERTS: /certs/rootCA.pem
+    volumes:
+      - ./:/src:ro
+      - ./certs:/certs:ro
+      - work:/lan
+      - data:/data
+    depends_on:
+      - front
+
+networks:
+  lan:
+    name: fojo-lan
+
+volumes:
+  data:
+  work:
+  authkey:

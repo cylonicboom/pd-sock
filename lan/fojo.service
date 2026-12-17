@@ -1,0 +1,26 @@
+# lan/fojo.service - a systemd USER unit: the stack and lobbies at boot.
+# rootless podman belongs to the operator, so this is the operator's unit,
+# and it only runs at boot because lingering is on for that user
+# (loginctl enable-linger).
+#
+#   mkdir -p ~/.config/systemd/user
+#   cp /srv/fojo/fojo-sock/lan/fojo.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable fojo.service
+#
+#   systemctl --user status fojo.service     # did it come up
+#   journalctl --user -u fojo.service -b     # what boot.sh said this boot
+
+[Unit]
+Description=fojo test stack and lobbies (rootless podman)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# PAM reads this file for a login; a unit has to be told to
+EnvironmentFile=/etc/environment
+WorkingDirectory=/srv/fojo/fojo-sock/lan
+ExecStart=/bin/sh /srv/fojo/fojo-sock/lan/boot.sh
+TimeoutStartSec=1200
+
+[Install]
+WantedBy=default.target
