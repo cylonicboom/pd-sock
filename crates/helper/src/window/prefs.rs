@@ -43,7 +43,6 @@ impl Prefs {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))] // Settings writes it
     pub fn save(&self, dir: &Path) -> Result<()> {
         let mut raw = serde_json::to_vec_pretty(self)?;
         raw.push(b'\n');

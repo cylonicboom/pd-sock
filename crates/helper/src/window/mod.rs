@@ -17,6 +17,7 @@ pub mod copy;
 mod home;
 mod pad;
 mod prefs;
+mod settings;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -34,14 +35,18 @@ use prefs::Prefs;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Home,
+    Settings,
 }
 
 /// What choosing a row does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Play,
+    Go(Screen),
     Back,
     Quit,
+    ToggleAdvanced,
+    OpenSaveFolder,
 }
 
 /// One row: what it says, whether it can be chosen, what choosing does.
@@ -90,6 +95,7 @@ struct Game {
 
 /// Everything the window knows, apart from egui.
 pub struct State {
+    dir: PathBuf,
     store: Store,
     builds: Builds,
     prefs: Prefs,
@@ -113,6 +119,7 @@ impl State {
             store: Store::new(dir.clone()),
             builds: Builds::new(&dir),
             prefs: Prefs::load(&dir),
+            dir: dir.clone(),
             stack: vec![(Screen::Home, 0)],
             status: String::new(),
             game: None,
@@ -149,6 +156,7 @@ impl State {
     pub fn view(&self) -> View {
         match self.screen() {
             Screen::Home => home::view(self),
+            Screen::Settings => settings::view(self),
         }
     }
 
@@ -206,6 +214,21 @@ impl State {
 
     pub fn perform(&mut self, a: Action, rt: &Handle) {
         match a {
+            Action::Go(s) => self.stack.push((s, 0)),
+            Action::ToggleAdvanced => {
+                self.prefs.advanced = !self.prefs.advanced;
+                self.save_prefs();
+            }
+            Action::OpenSaveFolder => {
+                let opened = self.save_dir().and_then(|d| {
+                    std::fs::create_dir_all(&d)?;
+                    open::that_detached(&d)?;
+                    Ok(())
+                });
+                if let Err(e) = opened {
+                    self.status = copy::failed(&format!("{e:#}"));
+                }
+            }
             Action::Back => {
                 if self.stack.len() > 1 {
                     self.stack.pop();
@@ -219,6 +242,12 @@ impl State {
             }
         }
         self.reread();
+    }
+
+    fn save_prefs(&mut self) {
+        if let Err(e) = self.prefs.save(&self.dir) {
+            self.status = copy::failed(&format!("{e:#}"));
+        }
     }
 
     fn save_dir(&self) -> Result<PathBuf> {
@@ -551,5 +580,18 @@ mod tests {
         assert_eq!(st.stack.len(), 1);
         st.perform(Action::Quit, rt.handle());
         assert!(st.quit);
+    }
+
+    #[test]
+    fn the_advanced_switch_is_remembered() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = State::new(dir.path().to_path_buf());
+        st.perform(Action::Go(Screen::Settings), rt.handle());
+        assert_eq!(st.view().title, copy::SETTINGS_TITLE);
+        st.perform(Action::ToggleAdvanced, rt.handle());
+        assert!(State::new(dir.path().to_path_buf()).prefs.advanced);
+        st.perform(Action::Back, rt.handle());
+        assert_eq!(st.screen(), Screen::Home);
     }
 }

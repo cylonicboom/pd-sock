@@ -2,7 +2,7 @@
 //! everything else. Laid out after "Fojo launcher: screens, states and
 //! calls" section 2, as one column (Deck and pad first).
 
-use super::{copy, Action, Item, State, View};
+use super::{copy, Action, Item, Screen, State, View};
 use crate::builds::short;
 
 pub fn view(st: &State) -> View {
@@ -32,7 +32,7 @@ pub fn view(st: &State) -> View {
     if st.prefs.advanced {
         items.push(Item::new(copy::BUILDS, Action::Back).not_built());
     }
-    items.push(Item::new(copy::SETTINGS, Action::Back).not_built());
+    items.push(Item::new(copy::SETTINGS, Action::Go(Screen::Settings)));
     items.push(Item::new(copy::SIGN_IN, Action::Back).not_built());
     items.push(Item::new(copy::QUIT, Action::Quit));
 

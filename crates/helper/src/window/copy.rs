@@ -15,6 +15,25 @@ pub const SETTINGS: &str = "PLACEHOLDER Settings";
 pub const SIGN_IN: &str = "PLACEHOLDER Sign in";
 pub const QUIT: &str = "PLACEHOLDER Quit";
 pub const NOT_BUILT: &str = "PLACEHOLDER not built yet";
+pub const BACK: &str = "PLACEHOLDER Back";
+
+// settings
+pub const SETTINGS_TITLE: &str = "PLACEHOLDER Settings";
+pub const SAVE_FOLDER: &str = "PLACEHOLDER Open the save folder";
+pub const SAVE_FOLDER_CHANGE: &str = "PLACEHOLDER Change the save folder";
+pub const ROM_DRAWER: &str = "PLACEHOLDER ROM drawer";
+pub const ADVANCED: &str = "PLACEHOLDER Advanced: show Builds";
+pub const STEAM_ENTRY: &str = "PLACEHOLDER Steam Library entry";
+pub const ON: &str = "PLACEHOLDER on";
+pub const OFF: &str = "PLACEHOLDER off";
+pub const HELPER_UPDATE_NOT_BUILT: &str = "PLACEHOLDER helper updates: not built yet";
+
+pub fn save_folder(path: &str) -> String {
+    format!("PLACEHOLDER saves and pd.ini: {path}")
+}
+pub fn helper_version(v: &str) -> String {
+    format!("PLACEHOLDER fojo-helper {v}")
+}
 
 pub const NO_CURRENT: &str = "PLACEHOLDER no current build";
 pub const NO_CURRENT_HINT: &str = "PLACEHOLDER pick one under Builds";
