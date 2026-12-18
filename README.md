@@ -18,7 +18,9 @@ this is in public testing. config and file formats will still move around.
 - `fojo-helper`: runs on the player's machine. signs in, keeps the pass,
   fetches the server list. it also checks joins when you host from the game,
   and keeps every fojo build you've had side by side (`fojo-helper builds`)
-- `sockcore`, `listing`: shared types. `listing` builds for wasm too
+- `sockcore`, `listing`: shared types with no game in them. `listing`
+  builds for wasm too
+- `pdseam`: how the services reach pd: its intercom, its log, its joins
 - `lan/`: a private plc + pds, so sign-in can be tested without bsky.social
 - `deploy/`, `bin/`: containers and scripts for running lobbies
 - `e2e/`: a real pd server against the real sidecar. needs a ROM

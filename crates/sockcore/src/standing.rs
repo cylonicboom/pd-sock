@@ -1,12 +1,13 @@
-//! The standing-captains file (`Captain.StandingFile` in pd.ini).
+//! A standing file: principals a game should treat as standing (for pd,
+//! its standing captains, `Captain.StandingFile` in pd.ini).
 //!
-//! One principal per line, `#` comments, blank lines ignored. The sidecar
-//! owns it; pd reads the union of this and its own `Captain.Standing` ini
-//! list, and reloads on an intercom nudge or an mtime change. pd rewrites
-//! `pd.ini` itself on exit, so the sidecar never touches that file.
+//! One principal per line, `#` comments, blank lines ignored. The services
+//! own it and the game only reads it. pd reads the union of this and its
+//! own `Captain.Standing` ini list, and reloads on an intercom nudge or an
+//! mtime change.
 //!
-//! Writes are atomic: a temp file in the same directory, then rename, so pd
-//! never reads a half-written list.
+//! Writes are atomic: a temp file in the same directory, then rename, so a
+//! game never reads a half-written list.
 
 use std::collections::BTreeSet;
 use std::io::Write;

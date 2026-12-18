@@ -9,8 +9,8 @@ use std::io::Write;
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
+use pdseam::diary::CaptainLine;
 use serde::{Deserialize, Serialize};
-use sockcore::diary::CaptainLine;
 use sockcore::principal::Principal;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -149,7 +149,7 @@ pub fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sockcore::diary::parse_line;
+    use pdseam::diary::parse_line;
 
     fn line(s: &str) -> CaptainLine {
         parse_line(s).expect("captain line")

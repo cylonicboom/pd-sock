@@ -7,7 +7,7 @@
 //!   fojo-helper --data-dir <ticket's folder> verify --api <$S/api.json> [--auth <Net.Auth>]
 //!
 //! It subscribes on the intercom, answers each `join` event the way the
-//! sidecar does (`sockcore::verdict`, the same code), and keeps the lease
+//! sidecar does (`pdseam::verdict`, the same code), and keeps the lease
 //! alive. pd counts it as listening once a lease is live. pd stops it with
 //! SIGTERM at disconnect and at game exit; it just leaves.
 //!
@@ -23,9 +23,9 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use ed25519_dalek::VerifyingKey;
-use sockcore::intercom::Event;
+use pdseam::intercom::Event;
+use pdseam::verdict::{self, Decision, JoinVerdict};
 use sockcore::pass::Revoked;
-use sockcore::verdict::{self, Decision, JoinVerdict};
 use tokio::sync::watch;
 
 use crate::store::Store;
@@ -187,7 +187,7 @@ async fn on_term(stop: watch::Sender<bool>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sockcore::intercom::{Incoming, Intercom};
+    use pdseam::intercom::{Incoming, Intercom};
     use sockcore::pass::{self, Pass};
     use sockcore::ticket::keys;
 

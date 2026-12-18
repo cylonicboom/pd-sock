@@ -1809,6 +1809,7 @@ dependencies = [
  "libc",
  "lzma-rs",
  "open",
+ "pdseam",
  "qrcode",
  "rand 0.8.8",
  "reqwest",
@@ -3168,6 +3169,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdseam"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
+ "sockcore",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "pem-rfc7468"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3939,6 +3956,7 @@ dependencies = [
  "chrono",
  "clap",
  "ed25519-dalek",
+ "pdseam",
  "reqwest",
  "serde",
  "serde_json",
@@ -4074,7 +4092,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
- "tokio",
  "toml",
  "tracing",
 ]

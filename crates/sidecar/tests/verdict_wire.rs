@@ -283,7 +283,7 @@ fn verify_off_never_subscribes() {
 
 /// pd restarts: new port, new token, api.json rewritten. the sidecar is
 /// not restarted and has to find the new pd by rereading the file. it
-/// looks every second (sockcore::verdict::API_JSON_EVERY), so this must not take
+/// looks every second (pdseam::verdict::API_JSON_EVERY), so this must not take
 /// until the next subscribe renewal (20 s).
 #[test]
 fn a_restarted_pd_is_found_through_api_json() {

@@ -7,6 +7,7 @@ description = "runs next to one pd dedicated server and fills the seam it reads 
 
 [dependencies]
 sockcore.workspace = true
+pdseam.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -4,7 +4,7 @@
 //! an argv, stdin from /dev/null, stdout and stderr into verify.log in the
 //! data folder. a stub plays pd's side of the intercom, and a few lines of
 //! std serve auth's `/pubkey`. the verdicts must be the sidecar's: they
-//! come from the same `sockcore::verdict`.
+//! come from the same `pdseam::verdict`.
 #![cfg(unix)]
 
 use std::io::{Read, Write};

@@ -94,7 +94,8 @@ inert where nothing verifies, `pk:` entries work everywhere.
 | crate | binary | runs where | does |
 |---|---|---|---|
 | `listing` | — | — | the server list as data: the entry shape, when a row counts as up or stale, the filters, the row JSON. no network, files or clock, so it also builds for `wasm32-unknown-unknown` (ci builds it there) |
-| `sockcore` | — | — | the seam types: principals and `servers.json` (re-exported from `listing`), the standing file, the intercom client, the diary tailer, tickets, passes |
+| `sockcore` | — | — | what any game's services share, with no game in it: principals and `servers.json` (re-exported from `listing`), the standing file, tickets, passes, the wire prefixes they carry, the verdict check |
+| `pdseam` | — | — | pd's side of the seam: the intercom client, the diary tailer, the loop that answers pd's join events with sockcore's check |
 | `sidecar` | `sidecar` | next to each dedicated pd | copies the standing list from `servers.json` into the file pd reads and nudges pd; tails the diary into `status.json`; answers join verdicts |
 | `auth` | `auth` | one, on the operator's HTTPS host | the atproto OAuth flow; issues tickets and passes; serves its public key |
 | `helper` | `fojo-helper` | the player's machine | `login` via `auth`, keeps the ticket, the pass and the device key, fetches `servers.json` to a local file; `verify` answers joins for a host with no sidecar; keeps the build store (`builds`) |
@@ -116,7 +117,7 @@ for everything else.
 ## status
 
 in public testing. the pd side of the intercom is built (fojo-net's
-`port/src/net/netapi.c`) and `sockcore::intercom` speaks its grammar;
+`port/src/net/netapi.c`) and `pdseam::intercom` speaks its grammar;
 `e2e/run.sh` runs a real pd dedicated server against the real sidecar. the
 sidecar still works on files alone when `api.json` is absent.
 
@@ -126,7 +127,8 @@ network and no game.
 | piece | verified how | not verified |
 |---|---|---|
 | `listing` | unit tests; a wasm32 build | anything drawing its rows: no face uses `rows` yet, and nothing writes the `beat_at` it reads |
-| `sockcore` | unit tests; intercom client against a fake UDP pd | |
+| `sockcore` | unit tests | |
+| `pdseam` | unit tests; intercom client against a fake UDP pd | |
 | `sidecar` | end to end against a fake UDP pd, SIGTERM clean; the built binary against a stub pd on the wire (`tests/verdict_wire.rs`); a real pd in `e2e/run.sh` | handle-based standing entries (by design there are none) |
 | `auth` | unit tests; `/login` through PAR ran live against bsky.social; the whole flow through `/callback` to a ticket against the `lan/` stack (headless browser, private CA, handle login via well-known, production `client_id` doc fetch) | the same flow against bsky.social (needs a human and a public host) |
 | `fojo-helper` | loopback listener driven over a real TcpStream; `verify` against a stub pd on the wire (`tests/verify_wire.rs`); the build store against archives made by fojo-net's own `dossier.py` and `bundle.sh` | a real `auth` round trip; a build fetched from a real release; the store on mac or windows (it type-checks for both) |
@@ -221,7 +223,7 @@ shell:
 
 stdout and stderr go to `verify.log` in that folder. it subscribes on the
 intercom, renews the lease every 20 s, and answers each `join` with the
-sidecar's own check (`sockcore::verdict`, the same code), so a host says
+sidecar's own check (`pdseam::verdict`, the same code), so a host says
 exactly what a dedicated server would. pd stops it with SIGTERM at
 disconnect and at game exit.
 

@@ -19,8 +19,8 @@ use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use sockcore::diary::Tailer;
-use sockcore::intercom::{ApiInfo, Intercom};
+use pdseam::diary::Tailer;
+use pdseam::intercom::{ApiInfo, Intercom};
 use sockcore::principal::Principal;
 use sockcore::ticket::keys;
 use tokio::sync::watch;
@@ -428,7 +428,7 @@ async fn check(cfg: Config) -> anyhow::Result<()> {
                             "intercom:      ok (pid {}, proto {}, reply {:?})",
                             info.pid, info.proto, r.text
                         ),
-                        Err(sockcore::intercom::IntercomError::NoReply(_)) => {
+                        Err(pdseam::intercom::IntercomError::NoReply(_)) => {
                             println!("intercom:      no reply from port {}", info.port)
                         }
                         Err(e) => println!("intercom:      error: {e}"),

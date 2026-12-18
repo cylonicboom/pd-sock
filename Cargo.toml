@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/listing", "crates/sockcore", "crates/sidecar", "crates/auth", "crates/helper"]
+members = ["crates/listing", "crates/sockcore", "crates/pdseam", "crates/sidecar", "crates/auth", "crates/helper"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ repository = "https://github.com/cylonicboom/pd-sock"
 [workspace.dependencies]
 listing = { path = "crates/listing" }
 sockcore = { path = "crates/sockcore" }
+pdseam = { path = "crates/pdseam" }
 
 anyhow = "1"
 thiserror = "2"

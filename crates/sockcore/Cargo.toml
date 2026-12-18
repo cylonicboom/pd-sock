@@ -3,7 +3,7 @@ name = "sockcore"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "shared pieces of the fojo net services: the seam pd reads at, and nothing pd does"
+description = "shared pieces of the sign-in and server-list services: principals, tickets, passes, verdicts. no game in it"
 
 [dependencies]
 listing.workspace = true
@@ -15,7 +15,6 @@ toml.workspace = true
 base64.workspace = true
 ed25519-dalek.workspace = true
 rand.workspace = true
-tokio.workspace = true
 tracing.workspace = true
 chrono.workspace = true
 reqwest.workspace = true

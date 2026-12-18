@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{bail, Context};
+use pdseam::intercom::ApiInfo;
 use serde_json::{json, Map, Value};
-use sockcore::intercom::ApiInfo;
 use tokio::sync::watch;
 
 pub const COLLECTION: &str = "institute.baeddel.net.build";
