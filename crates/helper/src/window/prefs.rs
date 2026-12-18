@@ -33,6 +33,10 @@ pub struct Prefs {
     /// shown once after `current` changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen_current: Option<String>,
+    /// Run builds no trusted key signed. Off: such a build is refused
+    /// (ruled Dec 18, "no unsigned builds"). No control on any screen yet.
+    #[serde(default)]
+    pub allow_unpublished: bool,
 }
 
 impl Prefs {

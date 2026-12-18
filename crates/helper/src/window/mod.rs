@@ -33,6 +33,7 @@ use eframe::egui;
 use tokio::runtime::{Handle, Runtime};
 use tokio::task::JoinHandle;
 
+use crate::builds::dossier::Keys;
 use crate::builds::{self, fetch, run as buildrun, Builds, DevTree, Entry};
 use crate::store::Store;
 use pad::{Nav, Pad};
@@ -490,6 +491,8 @@ impl State {
             self.prefs.modlist.as_deref(),
             extra,
             false,
+            &Keys::baked()?,
+            self.prefs.allow_unpublished,
         )?;
         let label = self.label_of(&launch.id);
         let task = rt.spawn(async move { buildrun::spawn_and_wait(&launch).await });
@@ -1176,7 +1179,7 @@ mod tests {
         );
         std::fs::write(
             dir.path().join(prefs::PREFS_FILE),
-            serde_json::json!({ "savedir": saves }).to_string(),
+            serde_json::json!({ "savedir": saves, "allow_unpublished": true }).to_string(),
         )
         .unwrap();
         let mut st = State::new(dir.path().to_path_buf());
@@ -1204,7 +1207,7 @@ mod tests {
         let mine = plant_runnable(dir.path(), "mine");
         std::fs::write(
             dir.path().join(prefs::PREFS_FILE),
-            serde_json::json!({ "savedir": saves }).to_string(),
+            serde_json::json!({ "savedir": saves, "allow_unpublished": true }).to_string(),
         )
         .unwrap();
         let mut st = State::new(dir.path().to_path_buf());

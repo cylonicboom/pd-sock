@@ -66,6 +66,10 @@ pub enum Cmd {
         /// Print what would start, and start nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Run a build no trusted key signed (a dev build, or any build
+        /// until the keys exist). Without it such a build is refused.
+        #[arg(long)]
+        allow_unpublished: bool,
         /// Anything after `--` goes to pd as it is.
         #[arg(last = true)]
         pd_args: Vec<OsString>,
@@ -123,6 +127,7 @@ pub async fn run(data_dir: &Path, cmd: Cmd) -> Result<()> {
             modlist,
             check,
             dry_run,
+            allow_unpublished,
             pd_args,
         } => {
             let save = match savedir {
@@ -130,7 +135,16 @@ pub async fn run(data_dir: &Path, cmd: Cmd) -> Result<()> {
                 None => run::default_save_dir()?,
             };
             let here = fetch::this_platform();
-            let l = b.launch(&which, &here, &save, modlist.as_deref(), pd_args, check)?;
+            let l = b.launch(
+                &which,
+                &here,
+                &save,
+                modlist.as_deref(),
+                pd_args,
+                check,
+                &Keys::baked()?,
+                allow_unpublished,
+            )?;
             if dry_run {
                 println!("{}", run::describe(&l));
                 return Ok(());

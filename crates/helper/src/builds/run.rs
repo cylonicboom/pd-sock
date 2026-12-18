@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 
-use super::dossier::Manifest;
+use super::dossier::{Keys, Manifest, MANIFEST_SIG};
 use super::{short, Builds};
 
 /// The folder pd itself picks for saves and pd.ini when it is given none:
@@ -73,6 +73,8 @@ impl Builds {
     /// Work out the launch: which build, which file, which arguments.
     /// `check` reads every file against the manifest first; without it only
     /// the manifest itself is checked, so a launch costs no hashing.
+    // each is one of the player's picks; a struct would only rename them
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn launch(
         &self,
         which: &str,
@@ -81,13 +83,28 @@ impl Builds {
         modlist: Option<&str>,
         pd_args: Vec<OsString>,
         check: bool,
+        keys: &Keys,
+        allow_unpublished: bool,
     ) -> Result<Launch> {
         let id = self.resolve(which)?;
-        let m: Manifest = if check {
-            self.check(&id)?
-        } else {
-            self.manifest(&id)?.1
-        };
+        let (raw, m) = self.manifest(&id)?;
+        let m: Manifest = if check { self.check(&id)? } else { m };
+        // no unsigned builds (her ruling, Dec 18): a build runs only when a
+        // key this helper was built with signed its manifest, unless the
+        // player opted in. Fetch checked the index; this checks the build
+        // as it sits in the store now.
+        if !allow_unpublished {
+            let signed = std::fs::read(self.path(&id).join(MANIFEST_SIG))
+                .ok()
+                .and_then(|sig| keys.channel_of(&raw, &sig));
+            ensure!(
+                signed.is_some(),
+                "build {} ({}) is unpublished: no key this fojo-helper trusts signed it. \
+                 --allow-unpublished runs it anyway",
+                short(&id),
+                m.label
+            );
+        }
         ensure!(
             m.platform == here,
             "build {} ({}) is for {}, and this machine is {here}",
@@ -258,7 +275,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let b = Builds::new(dir.path());
         assert!(b
-            .launch("current", "arm64-osx", Path::new("/s"), None, vec![], false)
+            .launch(
+                "current",
+                "arm64-osx",
+                Path::new("/s"),
+                None,
+                vec![],
+                false,
+                &Keys::default(),
+                true
+            )
             .unwrap_err()
             .to_string()
             .contains("no current build"));
@@ -272,6 +298,8 @@ mod tests {
                 Path::new("/s"),
                 Some("aio"),
                 os(&["--log"]),
+                true,
+                &Keys::default(),
                 true,
             )
             .unwrap();
@@ -292,6 +320,8 @@ mod tests {
                 None,
                 vec![],
                 false,
+                &Keys::default(),
+                true,
             )
             .unwrap();
         assert_eq!(by_id.exe, l.exe);
@@ -311,11 +341,22 @@ mod tests {
                 None,
                 os(&["--SaveDir", "/mine"]),
                 false,
+                &Keys::default(),
+                true,
             )
             .unwrap();
         assert_eq!(l.args, os(&["--SaveDir", "/mine"]));
         let l = b
-            .launch(&id, h, Path::new("/s"), None, os(&["--portable"]), false)
+            .launch(
+                &id,
+                h,
+                Path::new("/s"),
+                None,
+                os(&["--portable"]),
+                false,
+                &Keys::default(),
+                true,
+            )
             .unwrap();
         assert_eq!(l.args, os(&["--portable"]));
         assert!(b
@@ -325,9 +366,61 @@ mod tests {
                 Path::new("/s"),
                 Some("a"),
                 os(&["--modlist", "b"]),
-                false
+                false,
+                &Keys::default(),
+                true
             )
             .is_err());
+    }
+
+    /// The manifest's signature, as a release ships it beside the manifest.
+    fn sign_build(b: &Builds, id: &str, key: &ed25519_dalek::SigningKey) {
+        use base64::Engine;
+        use ed25519_dalek::Signer;
+        let raw = std::fs::read(b.path(id).join(MANIFEST)).unwrap();
+        let sig = base64::engine::general_purpose::STANDARD.encode(key.sign(&raw).to_bytes());
+        std::fs::write(b.path(id).join(MANIFEST_SIG), format!("{sig}\n")).unwrap();
+    }
+
+    fn go(b: &Builds, id: &str, keys: &Keys, allow: bool) -> Result<Launch> {
+        b.launch(
+            id,
+            "arm64-osx",
+            Path::new("/s"),
+            None,
+            vec![],
+            false,
+            keys,
+            allow,
+        )
+    }
+
+    #[test]
+    fn an_unsigned_build_is_refused_unless_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = Builds::new(dir.path());
+        let id = plant(&b, "arm64-osx", "pd.arm64");
+        let trusted = sockcore::ticket::keys::generate();
+        let keys = Keys {
+            stable: Some(trusted.verifying_key()),
+            test: None,
+        };
+
+        let err = go(&b, &id, &keys, false).unwrap_err().to_string();
+        assert!(err.contains("unpublished"), "{err}");
+        assert!(err.contains("--allow-unpublished"), "{err}");
+        assert!(go(&b, &id, &keys, true).is_ok());
+
+        // signed, but by a key this helper doesn't hold
+        sign_build(&b, &id, &sockcore::ticket::keys::generate());
+        assert!(go(&b, &id, &keys, false).is_err());
+
+        // signed by the trusted key
+        sign_build(&b, &id, &trusted);
+        assert!(go(&b, &id, &keys, false).is_ok());
+
+        // no keys at all (every build, until the keys exist)
+        assert!(go(&b, &id, &Keys::default(), false).is_err());
     }
 
     #[test]
@@ -336,13 +429,31 @@ mod tests {
         let b = Builds::new(dir.path());
         let linux = plant(&b, "x86_64-linux", "pd.x86_64");
         let e = b
-            .launch(&linux, "arm64-osx", Path::new("/s"), None, vec![], false)
+            .launch(
+                &linux,
+                "arm64-osx",
+                Path::new("/s"),
+                None,
+                vec![],
+                false,
+                &Keys::default(),
+                true,
+            )
             .unwrap_err();
         assert!(e.to_string().contains("is for x86_64-linux"), "{e}");
 
         let odd = plant(&b, "arm64-osx", "game");
         let e = b
-            .launch(&odd, "arm64-osx", Path::new("/s"), None, vec![], false)
+            .launch(
+                &odd,
+                "arm64-osx",
+                Path::new("/s"),
+                None,
+                vec![],
+                false,
+                &Keys::default(),
+                true,
+            )
             .unwrap_err();
         assert!(e.to_string().contains("has no pd.arm64"), "{e}");
     }
@@ -354,8 +465,30 @@ mod tests {
         let id = plant(&b, "arm64-osx", "pd.arm64");
         std::fs::write(b.path(&id).join("pd.arm64"), "xx").unwrap();
         let s = Path::new("/s");
-        assert!(b.launch(&id, "arm64-osx", s, None, vec![], true).is_err());
-        assert!(b.launch(&id, "arm64-osx", s, None, vec![], false).is_ok());
+        assert!(b
+            .launch(
+                &id,
+                "arm64-osx",
+                s,
+                None,
+                vec![],
+                true,
+                &Keys::default(),
+                true
+            )
+            .is_err());
+        assert!(b
+            .launch(
+                &id,
+                "arm64-osx",
+                s,
+                None,
+                vec![],
+                false,
+                &Keys::default(),
+                true
+            )
+            .is_ok());
     }
 
     #[cfg(unix)]
