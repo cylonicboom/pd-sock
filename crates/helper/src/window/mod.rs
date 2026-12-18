@@ -18,6 +18,7 @@ mod home;
 mod pad;
 mod prefs;
 mod settings;
+mod store_screens;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -27,15 +28,19 @@ use eframe::egui;
 use tokio::runtime::{Handle, Runtime};
 use tokio::task::JoinHandle;
 
-use crate::builds::{self, fetch, run as buildrun, Builds, Entry};
+use crate::builds::{self, fetch, run as buildrun, Builds, DevTree, Entry};
 use crate::store::Store;
 use pad::{Nav, Pad};
 use prefs::Prefs;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
     Home,
     Settings,
+    Builds,
+    /// One stored build, by id.
+    Build(String),
+    CleanUp,
 }
 
 /// What choosing a row does.
@@ -47,6 +52,11 @@ pub enum Action {
     Quit,
     ToggleAdvanced,
     OpenSaveFolder,
+    MakeCurrent(String),
+    Pin(String),
+    Unpin(String),
+    Check(String),
+    CleanUp,
 }
 
 /// One row: what it says, whether it can be chosen, what choosing does.
@@ -93,6 +103,9 @@ struct Game {
     task: JoinHandle<Result<i32>>,
 }
 
+/// Something slow off the UI thread; its message lands in the status line.
+type Job = JoinHandle<Result<String>>;
+
 /// Everything the window knows, apart from egui.
 pub struct State {
     dir: PathBuf,
@@ -104,9 +117,11 @@ pub struct State {
     /// One line about the last thing that happened.
     status: String,
     game: Option<Game>,
+    job: Option<Job>,
     quit: bool,
     // read from disk now and then, not every frame
     entries: Vec<Entry>,
+    dev: Vec<DevTree>,
     who: Option<String>,
     read_at: Option<Instant>,
 }
@@ -123,8 +138,10 @@ impl State {
             stack: vec![(Screen::Home, 0)],
             status: String::new(),
             game: None,
+            job: None,
             quit: false,
             entries: Vec::new(),
+            dev: Vec::new(),
             who: None,
             read_at: None,
         };
@@ -137,6 +154,7 @@ impl State {
         self.entries = builds::dossier::Keys::baked()
             .and_then(|k| self.builds.entries(&k))
             .unwrap_or_default();
+        self.dev = self.builds.dev_trees().unwrap_or_default();
         self.who = match (self.store.load_pass(), self.store.load_ticket()) {
             (Ok(Some(p)), _) => Some(p.handle.unwrap_or(p.did)),
             (_, Ok(Some(t))) => Some(t.handle.unwrap_or(t.did)),
@@ -150,13 +168,42 @@ impl State {
     }
 
     fn screen(&self) -> Screen {
-        self.stack.last().map_or(Screen::Home, |s| s.0)
+        self.stack.last().map_or(Screen::Home, |s| s.0.clone())
+    }
+
+    fn entry(&self, id: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.id == id)
+    }
+
+    fn label_of(&self, id: &str) -> String {
+        self.entry(id)
+            .map_or_else(|| builds::short(id).to_string(), |e| e.label.clone())
+    }
+
+    pub fn busy(&self) -> bool {
+        self.job.is_some()
+    }
+
+    fn spawn_job(
+        &mut self,
+        rt: &Handle,
+        f: impl FnOnce(Builds) -> Result<String> + Send + 'static,
+    ) {
+        if self.job.is_some() {
+            return;
+        }
+        let dir = self.dir.clone();
+        self.status = copy::BUSY.to_string();
+        self.job = Some(rt.spawn_blocking(move || f(Builds::new(&dir))));
     }
 
     pub fn view(&self) -> View {
         match self.screen() {
             Screen::Home => home::view(self),
             Screen::Settings => settings::view(self),
+            Screen::Builds => store_screens::list(self),
+            Screen::Build(id) => store_screens::one(self, &id),
+            Screen::CleanUp => store_screens::clean_up(self),
         }
     }
 
@@ -229,6 +276,38 @@ impl State {
                     self.status = copy::failed(&format!("{e:#}"));
                 }
             }
+            Action::MakeCurrent(id) => {
+                let label = self.label_of(&id);
+                self.status = match self.builds.set_current(&id) {
+                    Ok(()) => copy::now_current(&label),
+                    Err(e) => copy::failed(&format!("{e:#}")),
+                };
+            }
+            Action::Pin(id) => {
+                let label = self.label_of(&id);
+                self.status = match self.builds.pin(&id) {
+                    Ok(()) => copy::pinned(&label),
+                    Err(e) => copy::failed(&format!("{e:#}")),
+                };
+            }
+            Action::Unpin(id) => {
+                let label = self.label_of(&id);
+                self.status = match self.builds.unpin(&id) {
+                    Ok(_) => copy::unpinned(&label),
+                    Err(e) => copy::failed(&format!("{e:#}")),
+                };
+            }
+            Action::Check(id) => {
+                let label = self.label_of(&id);
+                self.spawn_job(rt, move |b| {
+                    let m = b.check(&id)?;
+                    Ok(copy::checked(&label, m.files.len()))
+                });
+            }
+            Action::CleanUp => {
+                self.spawn_job(rt, |b| Ok(copy::removed(b.gc(false)?.len())));
+                self.stack.pop();
+            }
             Action::Back => {
                 if self.stack.len() > 1 {
                     self.stack.pop();
@@ -286,6 +365,15 @@ impl State {
             let g = self.game.take().expect("checked");
             self.status = match rt.block_on(g.task) {
                 Ok(Ok(code)) => copy::game_ended(code),
+                Ok(Err(e)) => copy::failed(&format!("{e:#}")),
+                Err(e) => copy::failed(&e.to_string()),
+            };
+            self.reread();
+        }
+        if self.job.as_ref().is_some_and(|j| j.is_finished()) {
+            let j = self.job.take().expect("checked");
+            self.status = match rt.block_on(j) {
+                Ok(Ok(msg)) => msg,
                 Ok(Err(e)) => copy::failed(&format!("{e:#}")),
                 Err(e) => copy::failed(&e.to_string()),
             };
@@ -580,6 +668,63 @@ mod tests {
         assert_eq!(st.stack.len(), 1);
         st.perform(Action::Quit, rt.handle());
         assert!(st.quit);
+    }
+
+    /// Put an unpublished build straight into the store.
+    fn plant(dir: &std::path::Path, label: &str) -> String {
+        use crate::builds::dossier::{canonical, sha256_hex};
+        let raw = canonical(&serde_json::json!({
+            "format": "fojo-dossier/1", "label": label, "commit": "c",
+            "platform": fetch::this_platform(),
+            "files": [{"path": "pd", "size": 2, "sha256": sha256_hex(b"pd")}],
+        }))
+        .unwrap();
+        let id = sha256_hex(&raw);
+        let b = dir.join("builds").join(&id);
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("manifest.json"), raw).unwrap();
+        std::fs::write(b.join("pd"), "pd").unwrap();
+        id
+    }
+
+    fn finish_job(st: &mut State, rt: &Runtime) {
+        while st.busy() {
+            std::thread::sleep(Duration::from_millis(5));
+            st.tick(rt.handle());
+        }
+    }
+
+    #[test]
+    fn builds_screen_does_what_the_cli_does() {
+        let rt = Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (plant(dir.path(), "a"), plant(dir.path(), "b"));
+        let mut st = State::new(dir.path().to_path_buf());
+        let h = rt.handle();
+        // Builds is behind the switch
+        assert!(!st.view().items.iter().any(|i| i.label == copy::BUILDS));
+        st.perform(Action::ToggleAdvanced, h);
+        assert!(st.view().items.iter().any(|i| i.label == copy::BUILDS));
+
+        st.perform(Action::Go(Screen::Build(a.clone())), h);
+        st.perform(Action::MakeCurrent(a.clone()), h);
+        assert_eq!(st.current().unwrap().id, a);
+        st.perform(Action::Back, h);
+        st.perform(Action::Pin(b.clone()), h);
+
+        // pinned and current both stay
+        st.perform(Action::Go(Screen::CleanUp), h);
+        assert!(!st.view().items[0].enabled);
+        st.perform(Action::Unpin(b.clone()), h);
+        assert!(st.view().items[0].enabled);
+        st.perform(Action::CleanUp, h);
+        finish_job(&mut st, &rt);
+        assert_eq!(st.status, copy::removed(1));
+        assert_eq!(st.entries.len(), 1);
+
+        st.perform(Action::Check(a.clone()), h);
+        finish_job(&mut st, &rt);
+        assert_eq!(st.status, copy::checked("a", 1));
     }
 
     #[test]

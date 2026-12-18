@@ -30,7 +30,7 @@ pub fn view(st: &State) -> View {
         Item::new(copy::MODSET, Action::Back).not_built(),
     ];
     if st.prefs.advanced {
-        items.push(Item::new(copy::BUILDS, Action::Back).not_built());
+        items.push(Item::new(copy::BUILDS, Action::Go(Screen::Builds)));
     }
     items.push(Item::new(copy::SETTINGS, Action::Go(Screen::Settings)));
     items.push(Item::new(copy::SIGN_IN, Action::Back).not_built());

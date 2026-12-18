@@ -17,6 +17,52 @@ pub const QUIT: &str = "PLACEHOLDER Quit";
 pub const NOT_BUILT: &str = "PLACEHOLDER not built yet";
 pub const BACK: &str = "PLACEHOLDER Back";
 
+// builds (behind the advanced switch)
+pub const BUILDS_TITLE: &str = "PLACEHOLDER Builds";
+pub const BUILDS_EMPTY: &str = "PLACEHOLDER no builds in the store yet";
+pub const FETCH: &str = "PLACEHOLDER Get a build";
+pub const FETCH_NO_INDEX: &str = "PLACEHOLDER no build index is published yet";
+pub const CLEAN_UP: &str = "PLACEHOLDER Clean up";
+pub const CLEAN_UP_TITLE: &str = "PLACEHOLDER Clean up";
+pub const CLEAN_UP_NOTHING: &str =
+    "PLACEHOLDER nothing to remove: every build is pinned or current";
+pub const CLEAN_UP_KEEPS: &str = "PLACEHOLDER pinned builds and the current one stay";
+pub const CLEAN_UP_GO: &str = "PLACEHOLDER Remove these";
+pub const MAKE_CURRENT: &str = "PLACEHOLDER Make current";
+pub const IS_CURRENT: &str = "PLACEHOLDER this is the current build";
+pub const PIN: &str = "PLACEHOLDER Pin (keep through clean up)";
+pub const UNPIN: &str = "PLACEHOLDER Unpin";
+pub const CHECK: &str = "PLACEHOLDER Check every file";
+pub const CURRENT_TAG: &str = "PLACEHOLDER current";
+pub const PINNED_TAG: &str = "PLACEHOLDER pinned";
+pub const DEV_TREE: &str = "PLACEHOLDER working tree · can't be played from here yet";
+pub const BUSY: &str = "PLACEHOLDER working…";
+
+pub fn build_row(label: &str, channel: &str) -> String {
+    format!("{label} · {channel}")
+}
+pub fn build_detail(id: &str, platform: &str, size: &str, tags: &str) -> String {
+    format!("{id} · {platform} · {size}{tags}")
+}
+pub fn would_remove(label: &str, id: &str) -> String {
+    format!("PLACEHOLDER will remove {label} ({id})")
+}
+pub fn now_current(label: &str) -> String {
+    format!("PLACEHOLDER {label} is now the current build")
+}
+pub fn pinned(label: &str) -> String {
+    format!("PLACEHOLDER pinned {label}")
+}
+pub fn unpinned(label: &str) -> String {
+    format!("PLACEHOLDER unpinned {label}")
+}
+pub fn checked(label: &str, files: usize) -> String {
+    format!("PLACEHOLDER {label}: all {files} files are as built")
+}
+pub fn removed(n: usize) -> String {
+    format!("PLACEHOLDER removed {n} builds")
+}
+
 // settings
 pub const SETTINGS_TITLE: &str = "PLACEHOLDER Settings";
 pub const SAVE_FOLDER: &str = "PLACEHOLDER Open the save folder";
