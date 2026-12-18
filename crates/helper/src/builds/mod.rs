@@ -14,9 +14,9 @@
 //! moves `current`. Saves and pd.ini are not in here: every build shares
 //! the one copy, and the store never writes it.
 
-mod dossier;
-mod fetch;
-mod run;
+pub(crate) mod dossier;
+pub(crate) mod fetch;
+pub(crate) mod run;
 mod unpack;
 
 use std::collections::BTreeSet;
@@ -178,7 +178,7 @@ pub async fn run(data_dir: &Path, cmd: Cmd) -> Result<()> {
 }
 
 /// How an id is shown. Commands on stored builds take it back.
-fn short(id: &str) -> &str {
+pub(crate) fn short(id: &str) -> &str {
     id.get(..12).unwrap_or(id)
 }
 
@@ -187,17 +187,30 @@ fn is_id(s: &str) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct DevTree {
-    label: String,
-    path: String,
+pub(crate) struct DevTree {
+    pub label: String,
+    pub path: String,
 }
 
-struct Builds {
+/// A stored build as `list` and the window show it.
+#[derive(Debug, Clone)]
+pub(crate) struct Entry {
+    pub id: String,
+    pub label: String,
+    pub platform: String,
+    /// stable, test, unpublished, unknown (signed by neither key), damaged
+    pub channel: &'static str,
+    pub pinned: bool,
+    pub current: bool,
+    pub size: String,
+}
+
+pub(crate) struct Builds {
     dir: PathBuf,
 }
 
 impl Builds {
-    fn new(data_dir: &Path) -> Self {
+    pub(crate) fn new(data_dir: &Path) -> Self {
         Self {
             dir: data_dir.join("builds"),
         }
@@ -230,7 +243,7 @@ impl Builds {
     }
 
     /// A stored build by its id, or by enough of its front to be the only one.
-    fn find(&self, id: &str) -> Result<String> {
+    pub(crate) fn find(&self, id: &str) -> Result<String> {
         only_match(self.ids()?, id, "in the store")
     }
 
@@ -247,38 +260,54 @@ impl Builds {
         Ok((raw, m))
     }
 
-    fn check(&self, id: &str) -> Result<Manifest> {
+    pub(crate) fn check(&self, id: &str) -> Result<Manifest> {
         let (_, m) = self.manifest(id)?;
         dossier::check_tree(&self.path(id), &m).with_context(|| format!("build {}", short(id)))?;
         Ok(m)
     }
 
+    /// Every stored build, for `list` and the window. One damaged build
+    /// is listed as damaged and does not hide the rest.
+    pub(crate) fn entries(&self, keys: &Keys) -> Result<Vec<Entry>> {
+        let (pins, current) = (self.pins()?, self.current()?);
+        let mut out = Vec::new();
+        for id in self.ids()? {
+            let mut e = Entry {
+                pinned: pins.contains(&id),
+                current: current.as_ref() == Some(&id),
+                label: "-".into(),
+                platform: "-".into(),
+                channel: "damaged",
+                size: "-".into(),
+                id,
+            };
+            if let Ok((raw, m)) = self.manifest(&e.id) {
+                e.channel = match std::fs::read(self.path(&e.id).join(MANIFEST_SIG)) {
+                    Err(_) => "unpublished",
+                    Ok(sig) => keys.channel_of(&raw, &sig).map_or("unknown", |c| c.name()),
+                };
+                e.size = human(m.size());
+                e.label = m.label;
+                e.platform = m.platform;
+            }
+            out.push(e);
+        }
+        Ok(out)
+    }
+
     /// One line per build, tab separated, then the registered trees.
     fn table(&self, keys: &Keys) -> Result<String> {
-        let (pins, current) = (self.pins()?, self.current()?);
         let mut s = String::new();
-        for id in self.ids()? {
-            // one damaged build must not hide the rest
-            let (label, platform, channel, size) = match self.manifest(&id) {
-                Ok((raw, m)) => {
-                    let channel = match std::fs::read(self.path(&id).join(MANIFEST_SIG)) {
-                        Err(_) => "unpublished",
-                        Ok(sig) => keys.channel_of(&raw, &sig).map_or("unknown", |c| c.name()),
-                    };
-                    let size = human(m.size());
-                    (m.label, m.platform, channel, size)
-                }
-                Err(_) => ("-".into(), "-".into(), "damaged", "-".into()),
-            };
+        for e in self.entries(keys)? {
             s.push_str(&format!(
-                "{}\t{label}\t{platform}\t{channel}\t{}\t{}\t{size}\n",
-                short(&id),
-                if pins.contains(&id) { "pinned" } else { "-" },
-                if current.as_ref() == Some(&id) {
-                    "current"
-                } else {
-                    "-"
-                },
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                short(&e.id),
+                e.label,
+                e.platform,
+                e.channel,
+                if e.pinned { "pinned" } else { "-" },
+                if e.current { "current" } else { "-" },
+                e.size,
             ));
         }
         for t in self.dev_trees()? {
@@ -290,7 +319,7 @@ impl Builds {
         Ok(s)
     }
 
-    fn current(&self) -> Result<Option<String>> {
+    pub(crate) fn current(&self) -> Result<Option<String>> {
         let p = self.dir.join("current");
         let Some(raw) = read_if_there(&p)? else {
             return Ok(None);
@@ -301,7 +330,7 @@ impl Builds {
     }
 
     /// Only the `current` command calls this: a join never moves it.
-    fn set_current(&self, id: &str) -> Result<()> {
+    pub(crate) fn set_current(&self, id: &str) -> Result<()> {
         write_atomic(
             &self.dir.join("current"),
             format!("{id}\n").as_bytes(),
@@ -313,13 +342,13 @@ impl Builds {
         self.read_json("pins.json")
     }
 
-    fn pin(&self, id: &str) -> Result<()> {
+    pub(crate) fn pin(&self, id: &str) -> Result<()> {
         let mut pins = self.pins()?;
         pins.insert(id.to_string());
         self.write_json("pins.json", &pins)
     }
 
-    fn unpin(&self, id: &str) -> Result<String> {
+    pub(crate) fn unpin(&self, id: &str) -> Result<String> {
         let mut pins = self.pins()?;
         let id = only_match(pins.iter().cloned().collect(), id, "pinned")?;
         pins.remove(&id);
@@ -327,7 +356,7 @@ impl Builds {
         Ok(id)
     }
 
-    fn dev_trees(&self) -> Result<Vec<DevTree>> {
+    pub(crate) fn dev_trees(&self) -> Result<Vec<DevTree>> {
         self.read_json("dev.json")
     }
 
@@ -366,7 +395,7 @@ impl Builds {
     /// Remove what is neither pinned nor current; returns each id with its
     /// label and size. An unreadable pins.json or `current` stops it before
     /// anything goes.
-    fn gc(&self, dry_run: bool) -> Result<Vec<(String, String)>> {
+    pub(crate) fn gc(&self, dry_run: bool) -> Result<Vec<(String, String)>> {
         let (pins, current) = (self.pins()?, self.current()?);
         let mut gone = Vec::new();
         for id in self.ids()? {

@@ -265,6 +265,11 @@ any front part that only one build has.
 - nothing is removed unless `gc` is run, and `gc` keeps pinned builds,
   `current` and dev trees. with no `current` set it keeps only the pins.
 - only `builds current <id>` moves `current`.
+- `fojo-helper window` opens the launcher (egui, pad first). it plays the
+  current build the way `run current` does, and stays pd's parent: if the
+  window closes during a game, the helper waits for the game. it keeps
+  `launcher.json` in the data dir (advanced switch, chosen save folder and
+  modlist). its words are all in `crates/helper/src/window/copy.rs`.
 - `run` starts the build's `pd.<arch>` (`.exe` on windows) and stays its
   parent: SIGTERM and SIGHUP sent to the helper go on to pd, and the helper
   leaves with pd's status. it refuses a build for another platform. pd gets

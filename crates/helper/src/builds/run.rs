@@ -61,7 +61,7 @@ fn has_flag(args: &[OsString], flag: &str) -> bool {
 
 impl Builds {
     /// `current`, or a stored build by its id or a front part of it.
-    pub(super) fn resolve(&self, which: &str) -> Result<String> {
+    pub(crate) fn resolve(&self, which: &str) -> Result<String> {
         if which == "current" {
             return self.current()?.ok_or_else(|| {
                 anyhow!("no current build: pick one with `fojo-helper builds current <id>`")
@@ -73,7 +73,7 @@ impl Builds {
     /// Work out the launch: which build, which file, which arguments.
     /// `check` reads every file against the manifest first; without it only
     /// the manifest itself is checked, so a launch costs no hashing.
-    pub(super) fn launch(
+    pub(crate) fn launch(
         &self,
         which: &str,
         here: &str,

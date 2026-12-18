@@ -20,6 +20,7 @@ mod code;
 mod store;
 #[cfg(unix)]
 mod verify;
+mod window;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -118,17 +119,18 @@ enum Cmd {
     /// The build store: fojo builds kept side by side in the data dir.
     #[command(subcommand)]
     Builds(builds::Cmd),
+    /// Open the launcher window: play, servers, host, sign in, builds.
+    Window,
 }
 
-#[tokio::main]
-async fn main() {
-    if let Err(e) = run().await {
+fn main() {
+    if let Err(e) = start() {
         eprintln!("fojo-helper: {e:#}");
         std::process::exit(1);
     }
 }
 
-async fn run() -> Result<()> {
+fn start() -> Result<()> {
     let cli = Cli::parse();
     // verify runs unattended with its stderr in a log file: say what it does
     let quiet = if matches!(cli.cmd, Cmd::Verify { .. }) {
@@ -144,11 +146,24 @@ async fn run() -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let dir = match cli.data_dir {
-        Some(d) => d,
+        Some(ref d) => d.clone(),
         None => store::default_dir()?,
     };
-    let store = Store::new(dir.clone());
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("starting the async runtime")?;
     match cli.cmd {
+        // the window's event loop must have the main thread (macOS insists);
+        // the async work runs on the runtime's threads beside it
+        Cmd::Window => window::run(dir, rt),
+        cmd => rt.block_on(run(dir, cmd)),
+    }
+}
+
+async fn run(dir: PathBuf, cmd: Cmd) -> Result<()> {
+    let store = Store::new(dir.clone());
+    match cmd {
         Cmd::Login {
             auth,
             handle,
@@ -216,6 +231,7 @@ async fn run() -> Result<()> {
         Cmd::Verify { api, auth } => verify::verify(&store, api, auth).await,
         #[cfg(not(unix))]
         Cmd::Verify { .. } => Err(anyhow!("verify is POSIX only so far")),
+        Cmd::Window => unreachable!("start() opens the window itself"),
     }
 }
 
