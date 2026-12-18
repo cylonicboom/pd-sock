@@ -154,6 +154,12 @@ pub fn sign_in_failed(why: &str) -> String {
     format!("PLACEHOLDER sign-in didn't work: {why}")
 }
 
+// first run, modset
+pub const FIRST_RUN_TITLE: &str = "PLACEHOLDER Welcome";
+pub const FIRST_RUN: &str = "PLACEHOLDER there's no game here yet";
+pub const GET_GAME: &str = "PLACEHOLDER Get the game";
+pub const MODSET_MINE: &str = "PLACEHOLDER your own modlists";
+
 // update notice
 pub const NOTICE_TITLE: &str = "PLACEHOLDER Your game was updated";
 pub const OK: &str = "PLACEHOLDER OK";

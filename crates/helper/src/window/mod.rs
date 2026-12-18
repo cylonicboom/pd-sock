@@ -51,6 +51,7 @@ pub enum Screen {
     Server(usize),
     SignIn,
     Host,
+    Modset,
     /// `current` moved while the player wasn't looking: shown once.
     Notice(String),
 }
@@ -280,6 +281,7 @@ impl State {
             Screen::Server(i) => servers::one(self, i),
             Screen::SignIn => signin::view(self),
             Screen::Host => host::view(self),
+            Screen::Modset => home::modset(self),
             Screen::Notice(id) => notice::view(self, &id),
         }
     }
@@ -933,8 +935,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut st = State::new(dir.path().to_path_buf());
         let v = st.view();
-        // no current build: Play is off, so the selection starts lower
-        assert_eq!(labels(&v)[0], (copy::PLAY, false));
+        // an empty store opens on first run, whose first two rows are off
+        assert_eq!(v.title, copy::FIRST_RUN_TITLE);
+        assert_eq!(
+            labels(&v)[..2],
+            [(copy::GET_GAME, false), (copy::ROM_DRAWER, false)]
+        );
         st.settle(&v.items);
         assert!(st.sel() > 0 && v.items[st.sel()].enabled);
         for n in [Nav::Up, Nav::Up, Nav::Down, Nav::Up] {
