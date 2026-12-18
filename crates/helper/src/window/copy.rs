@@ -154,6 +154,10 @@ pub fn sign_in_failed(why: &str) -> String {
     format!("PLACEHOLDER sign-in didn't work: {why}")
 }
 
+// update notice
+pub const NOTICE_TITLE: &str = "PLACEHOLDER Your game was updated";
+pub const OK: &str = "PLACEHOLDER OK";
+
 // host
 pub const HOST_TITLE: &str = "PLACEHOLDER Host";
 pub const HOST_MODE_COMBAT: &str = "PLACEHOLDER Combat Simulator";

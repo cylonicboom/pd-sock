@@ -17,6 +17,7 @@ mod browse;
 pub mod copy;
 mod home;
 mod host;
+mod notice;
 mod pad;
 mod prefs;
 mod servers;
@@ -50,6 +51,8 @@ pub enum Screen {
     Server(usize),
     SignIn,
     Host,
+    /// `current` moved while the player wasn't looking: shown once.
+    Notice(String),
 }
 
 /// What choosing a row does.
@@ -201,6 +204,35 @@ impl State {
             _ => None,
         };
         self.read_at = Some(Instant::now());
+        self.notice();
+    }
+
+    /// Tell the player once when `current` moved under them: a fetch, the
+    /// CLI, another launcher. The first build ever seen is only noted.
+    fn notice(&mut self) {
+        let Some(id) = self.current().map(|e| e.id.clone()) else {
+            return;
+        };
+        if self.prefs.seen_current.as_deref() == Some(id.as_str()) {
+            return;
+        }
+        if self.prefs.seen_current.is_none() {
+            self.saw(&id);
+            return;
+        }
+        if !self
+            .stack
+            .iter()
+            .any(|(s, _)| s == &Screen::Notice(id.clone()))
+        {
+            self.stack.retain(|(s, _)| !matches!(s, Screen::Notice(_)));
+            self.stack.push((Screen::Notice(id), 0));
+        }
+    }
+
+    fn saw(&mut self, id: &str) {
+        self.prefs.seen_current = Some(id.to_string());
+        self.save_prefs();
     }
 
     fn current(&self) -> Option<&Entry> {
@@ -248,6 +280,7 @@ impl State {
             Screen::Server(i) => servers::one(self, i),
             Screen::SignIn => signin::view(self),
             Screen::Host => host::view(self),
+            Screen::Notice(id) => notice::view(self, &id),
         }
     }
 
@@ -360,7 +393,11 @@ impl State {
             Action::MakeCurrent(id) => {
                 let label = self.label_of(&id);
                 self.status = match self.builds.set_current(&id) {
-                    Ok(()) => copy::now_current(&label),
+                    // the player moved it: nothing to tell them
+                    Ok(()) => {
+                        self.saw(&id);
+                        copy::now_current(&label)
+                    }
                     Err(e) => copy::failed(&format!("{e:#}")),
                 };
             }
@@ -390,6 +427,9 @@ impl State {
                 self.stack.pop();
             }
             Action::Back => {
+                if let Screen::Notice(id) = self.screen() {
+                    self.saw(&id);
+                }
                 // leaving the sign-in screen ends a sign-in still waiting
                 if self.screen() == Screen::SignIn {
                     self.cancel_signin();
@@ -1118,6 +1158,30 @@ mod tests {
             args.contains("--host --no-advertise --no-upnp --verify required"),
             "{args}"
         );
+    }
+
+    #[test]
+    fn a_moved_current_is_told_once() {
+        let rt = Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (plant(dir.path(), "a"), plant(dir.path(), "b"));
+        let cli = Builds::new(dir.path());
+        cli.set_current(&a).unwrap();
+        // the first build seen is noted, not announced
+        let mut st = State::new(dir.path().to_path_buf());
+        assert_eq!(st.screen(), Screen::Home);
+        // moved in the window: no notice
+        st.perform(Action::MakeCurrent(b.clone()), rt.handle());
+        assert_eq!(st.screen(), Screen::Home);
+        // moved outside it: one notice, gone for good once seen
+        cli.set_current(&a).unwrap();
+        st.reread();
+        st.reread();
+        assert_eq!(st.screen(), Screen::Notice(a.clone()));
+        assert_eq!(st.stack.len(), 2);
+        st.perform(Action::Back, rt.handle());
+        assert_eq!(st.screen(), Screen::Home);
+        assert_eq!(State::new(dir.path().to_path_buf()).screen(), Screen::Home);
     }
 
     #[test]
