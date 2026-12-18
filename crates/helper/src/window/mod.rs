@@ -655,7 +655,8 @@ impl eframe::App for App {
         let mut navs = self.pad.poll();
         navs.extend(pad::keys(&ctx));
         #[cfg(debug_assertions)]
-        navs.extend(self.shot.step(&ctx));
+        let playing = self.st.playing().is_some();
+        navs.extend(self.shot.step(&ctx, playing));
         let moved = !navs.is_empty();
         for n in navs {
             self.st.nav(n, &self.rt);
@@ -839,15 +840,25 @@ impl eframe::App for Leaving {
 }
 
 /// Debug builds only: `FOJO_WINDOW_SCRIPT` plays moves (u d l r c b,
-/// comma separated) and `FOJO_WINDOW_SHOT=<file.ppm>` saves the window
-/// once they are done and closes it. For checking screens without a person.
+/// comma separated; w waits until a game has started and ended) and
+/// `FOJO_WINDOW_SHOT=<file.ppm>` saves the window once they are done and
+/// closes it. For checking screens without a person.
 #[cfg(debug_assertions)]
 mod debug {
     use super::{egui, Nav};
 
+    #[derive(Clone, Copy)]
+    enum Move {
+        Nav(Nav),
+        /// Hold until a game has started and ended.
+        Wait,
+    }
+
     #[derive(Default)]
     pub struct Shot {
-        script: Vec<Nav>,
+        script: Vec<Move>,
+        at: usize,
+        saw_game: bool,
         path: Option<String>,
         frame: u64,
         asked: bool,
@@ -862,12 +873,13 @@ mod debug {
                 .unwrap_or_default()
                 .split(',')
                 .filter_map(|s| match s.trim() {
-                    "u" => Some(Nav::Up),
-                    "d" => Some(Nav::Down),
-                    "l" => Some(Nav::Left),
-                    "r" => Some(Nav::Right),
-                    "c" => Some(Nav::Choose),
-                    "b" => Some(Nav::Back),
+                    "u" => Some(Move::Nav(Nav::Up)),
+                    "d" => Some(Move::Nav(Nav::Down)),
+                    "l" => Some(Move::Nav(Nav::Left)),
+                    "r" => Some(Move::Nav(Nav::Right)),
+                    "c" => Some(Move::Nav(Nav::Choose)),
+                    "b" => Some(Move::Nav(Nav::Back)),
+                    "w" => Some(Move::Wait),
                     _ => None,
                 })
                 .collect();
@@ -879,14 +891,31 @@ mod debug {
         }
 
         /// One scripted move every few frames.
-        pub fn step(&mut self, ctx: &egui::Context) -> Option<Nav> {
+        pub fn step(&mut self, ctx: &egui::Context, playing: bool) -> Option<Nav> {
             self.frame += 1;
-            ctx.request_repaint();
-            if self.frame.is_multiple_of(EVERY) {
-                let i = (self.frame / EVERY - 1) as usize;
-                return self.script.get(i).copied();
+            if self.at < self.script.len() {
+                ctx.request_repaint();
             }
-            None
+            if !self.frame.is_multiple_of(EVERY) {
+                return None;
+            }
+            match *self.script.get(self.at)? {
+                Move::Wait => {
+                    self.saw_game |= playing;
+                    if self.saw_game && !playing {
+                        self.saw_game = false;
+                        self.at += 1;
+                    } else {
+                        // the game's end is noticed on a repaint
+                        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                    }
+                    None
+                }
+                Move::Nav(n) => {
+                    self.at += 1;
+                    Some(n)
+                }
+            }
         }
 
         pub fn capture(&mut self, ctx: &egui::Context) {
@@ -898,8 +927,10 @@ mod debug {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 return;
             }
-            let done_at = (self.script.len() as u64 + 3) * EVERY;
-            if !self.asked && self.frame >= done_at {
+            if !self.asked
+                && self.at >= self.script.len()
+                && self.frame >= (self.script.len() as u64 + 3) * EVERY
+            {
                 self.asked = true;
                 let saved = self.saved.clone();
                 ctx.request_screenshot(move |img| {
