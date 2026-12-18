@@ -35,5 +35,6 @@ pub fn view(st: &State) -> View {
         title: copy::SETTINGS_TITLE.to_string(),
         lines,
         items,
+        ..Default::default()
     }
 }

@@ -129,6 +129,31 @@ pub fn list_from(path: &str) -> String {
     format!("PLACEHOLDER list: {path}")
 }
 
+// sign in
+pub const SIGN_IN_TITLE: &str = "PLACEHOLDER Sign in";
+pub const SIGN_IN_ASKING: &str = "PLACEHOLDER asking for a code…";
+pub const SIGN_IN_HOW: &str =
+    "PLACEHOLDER on your phone or any browser, go to the address and type the code";
+pub const OPEN_BROWSER: &str = "PLACEHOLDER Open a browser here";
+pub const CANCEL: &str = "PLACEHOLDER Cancel";
+pub const TRY_AGAIN: &str = "PLACEHOLDER Try again";
+pub const SIGN_IN_CANCELLED: &str = "PLACEHOLDER cancelled";
+pub const NO_AUTH: &str =
+    "PLACEHOLDER no sign-in address yet: run fojo-helper login --code --auth <address> once";
+
+pub fn sign_in_url(url: &str) -> String {
+    format!("PLACEHOLDER address: {url}")
+}
+pub fn good_for(m: i64, s: i64) -> String {
+    format!("PLACEHOLDER good for {m}:{s:02}")
+}
+pub fn sign_in_done(who: &str) -> String {
+    format!("PLACEHOLDER signed in as {who}")
+}
+pub fn sign_in_failed(why: &str) -> String {
+    format!("PLACEHOLDER sign-in didn't work: {why}")
+}
+
 // settings
 pub const SETTINGS_TITLE: &str = "PLACEHOLDER Settings";
 pub const SAVE_FOLDER: &str = "PLACEHOLDER Open the save folder";

@@ -20,6 +20,7 @@ mod pad;
 mod prefs;
 mod servers;
 mod settings;
+mod signin;
 mod store_screens;
 
 use std::path::PathBuf;
@@ -46,6 +47,7 @@ pub enum Screen {
     Servers,
     /// One row of the server list, by its place in the list.
     Server(usize),
+    SignIn,
 }
 
 /// What choosing a row does.
@@ -65,6 +67,8 @@ pub enum Action {
     RefreshServers,
     Join(usize),
     Copy(String),
+    StartSignIn,
+    OpenUrl(String),
 }
 
 /// One row: what it says, whether it can be chosen, what choosing does.
@@ -100,15 +104,28 @@ impl Item {
 }
 
 /// A screen, ready to draw.
+#[derive(Default)]
 pub struct View {
     pub title: String,
     pub lines: Vec<String>,
     pub items: Vec<Item>,
+    /// Shown large above the rows: a sign-in code.
+    pub big: Option<String>,
+    /// A QR code, rows top to bottom, true for a dark module.
+    pub qr: Option<Vec<Vec<bool>>>,
 }
 
 struct Game {
     label: String,
     task: JoinHandle<Result<i32>>,
+}
+
+/// A sign-in by code in progress, and what its status file says.
+struct SignIn {
+    task: JoinHandle<Result<()>>,
+    path: PathBuf,
+    run: String,
+    status: Option<crate::code::Status>,
 }
 
 /// Something slow off the UI thread; its message lands in the status line.
@@ -135,6 +152,7 @@ pub struct State {
     list_from: Option<String>,
     /// Text for the clipboard, taken by the window on its next frame.
     clip: Option<String>,
+    signin: Option<SignIn>,
     who: Option<String>,
     read_at: Option<Instant>,
 }
@@ -158,6 +176,7 @@ impl State {
             browser: None,
             list_from: None,
             clip: None,
+            signin: None,
             who: None,
             read_at: None,
         };
@@ -222,6 +241,7 @@ impl State {
             Screen::CleanUp => store_screens::clean_up(self),
             Screen::Servers => servers::list(self),
             Screen::Server(i) => servers::one(self, i),
+            Screen::SignIn => signin::view(self),
         }
     }
 
@@ -280,10 +300,18 @@ impl State {
     pub fn perform(&mut self, a: Action, rt: &Handle) {
         match a {
             Action::Go(s) => {
-                if s == Screen::Servers {
-                    self.open_servers(rt);
+                match s {
+                    Screen::Servers => self.open_servers(rt),
+                    Screen::SignIn => self.start_signin(rt),
+                    _ => {}
                 }
                 self.stack.push((s, 0));
+            }
+            Action::StartSignIn => self.start_signin(rt),
+            Action::OpenUrl(url) => {
+                if let Err(e) = open::that_detached(&url) {
+                    self.status = copy::failed(&e.to_string());
+                }
             }
             Action::RefreshServers => self.open_servers(rt),
             Action::Copy(text) => {
@@ -342,6 +370,10 @@ impl State {
                 self.stack.pop();
             }
             Action::Back => {
+                // leaving the sign-in screen ends a sign-in still waiting
+                if self.screen() == Screen::SignIn {
+                    self.cancel_signin();
+                }
                 if self.stack.len() > 1 {
                     self.stack.pop();
                 }
@@ -402,6 +434,62 @@ impl State {
         self.status = say(&label);
         self.game = Some(Game { label, task });
         Ok(())
+    }
+
+    /// Ask auth for a code and follow the sign-in, as `login --code` does.
+    fn start_signin(&mut self, rt: &Handle) {
+        self.cancel_signin();
+        let account = self.store.load_account();
+        let Some(auth) = account.auth.clone() else {
+            return;
+        };
+        let path = crate::code::default_status_path(&self.store);
+        let run = format!("launcher-{}", std::process::id());
+        let (store, report) = (
+            Store::new(self.dir.clone()),
+            crate::code::Reporter::new(Some(path.clone()), Some(run.clone())),
+        );
+        let task = rt.spawn(async move {
+            let r = crate::code::login(&store, &auth, &report).await;
+            match &r {
+                Ok(()) => store.save_account(&crate::store::Account {
+                    auth: Some(auth),
+                    handle: account.handle,
+                }),
+                Err(e) => report.state("failed", &format!("{e:#}")),
+            }
+            r
+        });
+        self.signin = Some(SignIn {
+            task,
+            path,
+            run,
+            status: None,
+        });
+    }
+
+    fn cancel_signin(&mut self) {
+        if let Some(s) = self.signin.take() {
+            if !s.task.is_finished() {
+                s.task.abort();
+                crate::code::Reporter::new(Some(s.path), Some(s.run))
+                    .state("failed", copy::SIGN_IN_CANCELLED);
+            }
+        }
+    }
+
+    /// What signin.json says, when it is this sign-in's.
+    fn read_signin(&mut self) {
+        let Some(s) = self.signin.as_mut() else {
+            return;
+        };
+        let read = std::fs::read(&s.path)
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<crate::code::Status>(&raw).ok())
+            .filter(|st| st.run == s.run);
+        if read.is_some() {
+            s.status = read;
+        }
     }
 
     /// Read the server list and start asking. The helper's own servers.json
@@ -472,6 +560,13 @@ impl State {
             };
             self.reread();
         }
+        if self.signin.is_some() {
+            let done = self.signin.as_ref().is_some_and(|s| s.task.is_finished());
+            self.read_signin();
+            if done {
+                self.reread();
+            }
+        }
         if self.read_at.is_none_or(|t| t.elapsed() >= REREAD) {
             self.reread();
         }
@@ -518,6 +613,14 @@ impl eframe::App for App {
                 ui.add_space(8.0);
                 for l in &view.lines {
                     ui.label(l);
+                }
+                if let Some(big) = &view.big {
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new(big).monospace().size(64.0).strong());
+                }
+                if let Some(grid) = &view.qr {
+                    ui.add_space(8.0);
+                    draw_qr(ui, grid);
                 }
                 if !self.st.status.is_empty() {
                     ui.add_space(4.0);
@@ -570,6 +673,29 @@ impl eframe::App for App {
         // the pad is polled, so frames keep coming; a game in the background
         // needs no faster than this either
         ctx.request_repaint_after(Duration::from_millis(16));
+    }
+}
+
+/// A QR code, dark on a light quiet zone so a phone can read it in either theme.
+fn draw_qr(ui: &mut egui::Ui, grid: &[Vec<bool>]) {
+    let n = grid.len() as f32;
+    let module = (220.0 / (n + 8.0)).floor().max(2.0);
+    let side = module * (n + 8.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 0.0, egui::Color32::WHITE);
+    for (y, row) in grid.iter().enumerate() {
+        for (x, &dark) in row.iter().enumerate() {
+            if dark {
+                let min =
+                    rect.min + egui::vec2((x as f32 + 4.0) * module, (y as f32 + 4.0) * module);
+                p.rect_filled(
+                    egui::Rect::from_min_size(min, egui::vec2(module, module)),
+                    0.0,
+                    egui::Color32::BLACK,
+                );
+            }
+        }
     }
 }
 
@@ -642,6 +768,8 @@ impl eframe::App for Leaving {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // a sign-in still waiting ends with the window, and says so
+        self.app.st.cancel_signin();
         if let (Some(g), Ok(mut slot)) = (self.app.st.game.take(), self.left.lock()) {
             *slot = Some(g.task);
         }

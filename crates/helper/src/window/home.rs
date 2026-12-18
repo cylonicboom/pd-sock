@@ -33,12 +33,13 @@ pub fn view(st: &State) -> View {
         items.push(Item::new(copy::BUILDS, Action::Go(Screen::Builds)));
     }
     items.push(Item::new(copy::SETTINGS, Action::Go(Screen::Settings)));
-    items.push(Item::new(copy::SIGN_IN, Action::Back).not_built());
+    items.push(Item::new(copy::SIGN_IN, Action::Go(Screen::SignIn)));
     items.push(Item::new(copy::QUIT, Action::Quit));
 
     View {
         title: copy::HOME_TITLE.to_string(),
         lines,
         items,
+        ..Default::default()
     }
 }

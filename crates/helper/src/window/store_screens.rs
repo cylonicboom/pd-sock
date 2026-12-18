@@ -58,6 +58,7 @@ pub fn list(st: &State) -> View {
         title: copy::BUILDS_TITLE.to_string(),
         lines,
         items,
+        ..Default::default()
     }
 }
 
@@ -68,6 +69,7 @@ pub fn one(st: &State, id: &str) -> View {
             title: short(id).to_string(),
             lines: vec![],
             items: vec![Item::new(copy::BACK, Action::Back)],
+            ..Default::default()
         };
     };
     let lines = vec![
@@ -95,6 +97,7 @@ pub fn one(st: &State, id: &str) -> View {
             Item::new(copy::CHECK, Action::Check(e.id.clone())).enabled(!st.busy()),
             Item::new(copy::BACK, Action::Back),
         ],
+        ..Default::default()
     }
 }
 
@@ -121,5 +124,6 @@ pub fn clean_up(st: &State) -> View {
             Item::new(copy::CLEAN_UP_GO, Action::CleanUp).enabled(!going.is_empty() && !st.busy()),
             Item::new(copy::BACK, Action::Back),
         ],
+        ..Default::default()
     }
 }

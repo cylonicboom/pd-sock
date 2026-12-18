@@ -122,6 +122,7 @@ pub fn list(st: &State) -> View {
         title: copy::SERVERS_TITLE.to_string(),
         lines,
         items,
+        ..Default::default()
     }
 }
 
@@ -135,6 +136,7 @@ pub fn one(st: &State, i: usize) -> View {
             title: copy::SERVERS_TITLE.to_string(),
             lines: vec![],
             items: vec![Item::new(copy::BACK, Action::Back)],
+            ..Default::default()
         };
     };
     let mut lines = vec![
@@ -183,5 +185,6 @@ pub fn one(st: &State, i: usize) -> View {
             Item::new(copy::COPY_ADDRESS, Action::Copy(row.addr.clone())),
             Item::new(copy::BACK, Action::Back),
         ],
+        ..Default::default()
     }
 }
