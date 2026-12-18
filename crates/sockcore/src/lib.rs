@@ -15,6 +15,7 @@
 //!   request ids, events).
 //! - [`diary`]: the `CAPTAIN …` lines pd writes to its log.
 //! - [`ticket`]: the signed sign-in ticket `auth` issues and sidecars check.
+//! - [`wire`]: the prefixes a deployment writes on its tickets and passes.
 //! - [`http`]: the one HTTP knob shared by every service, `FOJO_CA_BUNDLE`.
 //! - [`verdict`]: answering pd's `join` events, for the sidecar and the
 //!   helper alike.
@@ -26,6 +27,9 @@ pub mod pass;
 pub mod standing;
 pub mod ticket;
 pub mod verdict;
+pub mod wire;
+
+pub use wire::Wire;
 
 /// Wire protocol version this build of the services was written against
 /// (`NET_PROTOCOL_VER` in fojo-net `port/include/net/net.h`). Only used to

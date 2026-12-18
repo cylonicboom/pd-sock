@@ -107,7 +107,8 @@ impl SavedPass {
         expect_did: &str,
         handle: Option<String>,
     ) -> Result<Self> {
-        let p = Pass::decode_unverified(pass_str).map_err(|e| anyhow!("{e}"))?;
+        let p =
+            Pass::decode_unverified(&sockcore::Wire::FOJO, pass_str).map_err(|e| anyhow!("{e}"))?;
         if p.key != pass::key_text(&device.verifying_key()) {
             return Err(anyhow!("the pass is for another device key"));
         }
@@ -141,7 +142,7 @@ impl SavedPass {
 /// Decode a `fojo1.<payload>.<sig>` ticket's payload. The signature is
 /// not checked: whatever this returns is unverified and must be labelled so.
 pub fn decode_unverified(s: &str) -> Result<Ticket> {
-    Ticket::decode_unverified(s).map_err(|e| anyhow!("{e}"))
+    Ticket::decode_unverified(&sockcore::Wire::FOJO, s).map_err(|e| anyhow!("{e}"))
 }
 
 pub struct Store {
@@ -292,7 +293,7 @@ mod tests {
             handle.map(str::to_string),
             Duration::minutes(10),
         );
-        (t.sign(&key), t)
+        (t.sign(&sockcore::Wire::FOJO, &key), t)
     }
 
     #[test]
@@ -318,7 +319,7 @@ mod tests {
             &device.verifying_key(),
             Duration::days(30),
         )
-        .sign(&auth);
+        .sign(&sockcore::Wire::FOJO, &auth);
 
         // another key's pass, another account's pass
         let other = keys::generate();
@@ -354,8 +355,15 @@ mod tests {
         let back = store.load_pass().unwrap().unwrap();
         assert_eq!(back, saved);
         let (n, s) = ([1u8; 32], [2u8; 32]);
-        let token = pass::present(&back.pass, &back.device_key().unwrap(), &n, &s);
+        let token = pass::present(
+            &sockcore::Wire::FOJO,
+            &back.pass,
+            &back.device_key().unwrap(),
+            &n,
+            &s,
+        );
         pass::verify_presented(
+            &sockcore::Wire::FOJO,
             &token,
             &auth.verifying_key(),
             Utc::now(),

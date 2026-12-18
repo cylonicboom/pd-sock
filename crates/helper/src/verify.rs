@@ -146,7 +146,13 @@ fn decider(key: KeyState) -> impl FnMut(&Event) -> Option<JoinVerdict> {
     move |event| {
         let state = key.read().unwrap_or_else(|e| e.into_inner()).clone();
         match state {
-            Ok(k) => verdict::decide(event, &k, chrono::Utc::now(), Some(&Revoked::default())),
+            Ok(k) => verdict::decide(
+                &sockcore::Wire::FOJO,
+                event,
+                &k,
+                chrono::Utc::now(),
+                Some(&Revoked::default()),
+            ),
             Err(reason) => {
                 if event.event != "join" {
                     return None;
@@ -203,8 +209,8 @@ mod tests {
             &device.verifying_key(),
             chrono::Duration::days(30),
         )
-        .sign(&auth);
-        let token = pass::present(&s, &device, &n, &sid);
+        .sign(&sockcore::Wire::FOJO, &auth);
+        let token = pass::present(&sockcore::Wire::FOJO, &s, &device, &n, &sid);
         let e = event(&format!(
             r#"{{"event":"join","joinid":4,"name":"Jo","uuid":"u","ticket":"{token}","nonce":"{}","serverid":"{}"}}"#,
             pass::to_hex(&n),

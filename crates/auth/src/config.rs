@@ -1,11 +1,13 @@
 //! Operator configuration: a small TOML file, every key overridable from
 //! the environment (`AUTH_LISTEN`, `AUTH_PUBLIC_URL`, `AUTH_SIGNING_KEY`,
 //! `AUTH_TICKET_TTL_SECS`, `AUTH_PASS_TTL_DAYS`, `AUTH_CLIENT_NAME`,
-//! `AUTH_PLC_URL`). Extra trust
+//! `AUTH_PLC_URL`, `AUTH_TICKET_PREFIX`, `AUTH_PASS_PREFIX`,
+//! `AUTH_PASS_PROOF_TAG`). Extra trust
 //! roots come from `FOJO_CA_BUNDLE`, shared with every other service.
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
+use sockcore::Wire;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use url::Url;
@@ -35,6 +37,16 @@ pub struct Config {
     /// The did:plc directory DIDs are resolved against. The public one
     /// unless this auth serves a LAN stack (`lan/` in this repo).
     pub plc_url: String,
+    /// What this deployment writes on its tickets and passes
+    /// (`sockcore::wire`). Wire format: whatever checks them has to agree,
+    /// and changing them breaks every pass already issued. fojo's unless
+    /// set.
+    pub ticket_prefix: String,
+    pub pass_prefix: String,
+    pub pass_proof_tag: String,
+    /// The three above, checked. Filled by `validate`.
+    #[serde(skip)]
+    pub(crate) wire: Wire,
 }
 
 pub const DEFAULT_PLC_URL: &str = "https://plc.directory";
@@ -49,6 +61,10 @@ impl Default for Config {
             pass_ttl_days: 30,
             client_name: "Friends of Joanna".into(),
             plc_url: DEFAULT_PLC_URL.into(),
+            ticket_prefix: Wire::FOJO.ticket().into(),
+            pass_prefix: Wire::FOJO.pass().into(),
+            pass_proof_tag: Wire::FOJO.proof_tag().into(),
+            wire: Wire::FOJO,
         }
     }
 }
@@ -96,6 +112,15 @@ impl Config {
         if let Some(v) = get("AUTH_PLC_URL") {
             self.plc_url = v;
         }
+        if let Some(v) = get("AUTH_TICKET_PREFIX") {
+            self.ticket_prefix = v;
+        }
+        if let Some(v) = get("AUTH_PASS_PREFIX") {
+            self.pass_prefix = v;
+        }
+        if let Some(v) = get("AUTH_PASS_PROOF_TAG") {
+            self.pass_proof_tag = v;
+        }
     }
 
     pub fn validate(&mut self) -> Result<()> {
@@ -123,6 +148,12 @@ impl Config {
                 "public_url must be a bare origin like https://auth.example.org (no path or query)"
             );
         }
+        self.wire = Wire::new(
+            &*self.ticket_prefix,
+            &*self.pass_prefix,
+            &*self.pass_proof_tag,
+        )
+        .context("ticket_prefix / pass_prefix / pass_proof_tag")?;
         if self.ticket_ttl_secs == 0 {
             bail!("ticket_ttl_secs must be > 0");
         }
@@ -179,6 +210,11 @@ impl Config {
         } else {
             Ok(format!("{}{CALLBACK_PATH}", self.public_url()))
         }
+    }
+
+    /// The prefixes tickets and passes are written with.
+    pub fn wire(&self) -> &Wire {
+        &self.wire
     }
 
     pub fn ticket_ttl(&self) -> chrono::Duration {

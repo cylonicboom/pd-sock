@@ -34,15 +34,18 @@ fn main() -> anyhow::Result<()> {
     let write = |name: &str, t: String| fs::write(format!("{out}/{name}.ticket"), t);
 
     // two signed-in players; the test puts one of them on the standing list
-    write("joanna", ticket("joanna").sign(&key))?;
-    write("velvet", ticket("velvet").sign(&key))?;
+    write("joanna", ticket("joanna").sign(&sockcore::Wire::FOJO, &key))?;
+    write("velvet", ticket("velvet").sign(&sockcore::Wire::FOJO, &key))?;
     // ran out two hours ago
     let mut old = ticket("joanna");
     old.iat -= chrono::Duration::hours(3);
     old.exp -= chrono::Duration::hours(3);
-    write("expired", old.sign(&key))?;
+    write("expired", old.sign(&sockcore::Wire::FOJO, &key))?;
     // signed by a key the server does not pin
-    write("forged", ticket("joanna").sign(&other))?;
+    write(
+        "forged",
+        ticket("joanna").sign(&sockcore::Wire::FOJO, &other),
+    )?;
 
     // pass files, shaped like the helper's pass.json: the pass, the device
     // key's seed, and exp_unix for pd's own clock check
@@ -70,7 +73,7 @@ fn main() -> anyhow::Result<()> {
     // joanna's machine: a good pass and the key it names
     let joanna_dev = keys::generate();
     let joanna = new_pass("joanna", &joanna_dev);
-    let joanna_str = joanna.sign(&key);
+    let joanna_str = joanna.sign(&sockcore::Wire::FOJO, &key);
     pass_file("joanna", &joanna_str, &joanna_dev, joanna.exp.timestamp())?;
     // a copy of joanna's pass off the wire, on a machine with another key
     pass_file(
@@ -84,7 +87,7 @@ fn main() -> anyhow::Result<()> {
     let velvet = new_pass("velvet", &velvet_dev);
     pass_file(
         "revoked",
-        &velvet.sign(&key),
+        &velvet.sign(&sockcore::Wire::FOJO, &key),
         &velvet_dev,
         velvet.exp.timestamp(),
     )?;
@@ -100,7 +103,7 @@ fn main() -> anyhow::Result<()> {
     late.exp -= chrono::Duration::days(31);
     pass_file(
         "expired",
-        &late.sign(&key),
+        &late.sign(&sockcore::Wire::FOJO, &key),
         &late_dev,
         joanna.exp.timestamp(),
     )?;

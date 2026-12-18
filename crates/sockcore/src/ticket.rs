@@ -6,8 +6,9 @@
 //! in a `join` event; the sidecar verifies it offline against auth's public
 //! key and answers a verdict. Nothing on a game box ever talks to a PDS.
 //!
-//! Encoding: `fojo1.<base64url(json payload)>.<base64url(signature)>`.
-//! The version tag is signed too (it is prefixed to the payload bytes),
+//! Encoding: `<ticket>.<base64url(json payload)>.<base64url(signature)>`,
+//! where `<ticket>` is the deployment's ticket prefix ([`Wire`]; fojo's is
+//! `fojo1`). The version tag is signed too (it is prefixed to the payload bytes),
 //! so a future format cannot be downgraded into this one.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
@@ -17,7 +18,7 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const TICKET_V1: &str = "fojo1";
+use crate::wire::Wire;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Ticket {
@@ -47,9 +48,9 @@ pub enum TicketError {
     NotYet(DateTime<Utc>),
 }
 
-fn signed_bytes(payload_b64: &str) -> Vec<u8> {
-    let mut v = Vec::with_capacity(TICKET_V1.len() + 1 + payload_b64.len());
-    v.extend_from_slice(TICKET_V1.as_bytes());
+fn signed_bytes(wire: &Wire, payload_b64: &str) -> Vec<u8> {
+    let mut v = Vec::with_capacity(wire.ticket().len() + 1 + payload_b64.len());
+    v.extend_from_slice(wire.ticket().as_bytes());
     v.push(b'.');
     v.extend_from_slice(payload_b64.as_bytes());
     v
@@ -69,10 +70,10 @@ impl Ticket {
         }
     }
 
-    pub fn sign(&self, key: &SigningKey) -> String {
+    pub fn sign(&self, wire: &Wire, key: &SigningKey) -> String {
         let payload = B64.encode(serde_json::to_vec(self).expect("ticket serialises"));
-        let sig = key.sign(&signed_bytes(&payload));
-        format!("{TICKET_V1}.{payload}.{}", B64.encode(sig.to_bytes()))
+        let sig = key.sign(&signed_bytes(wire, &payload));
+        format!("{}.{payload}.{}", wire.ticket(), B64.encode(sig.to_bytes()))
     }
 
     /// Split a ticket string into (version, payload b64, signature b64)
@@ -88,9 +89,9 @@ impl Ticket {
     /// Decode the payload WITHOUT verifying the signature or the clock.
     /// For display on the machine that holds the ticket (the helper has no
     /// copy of auth's key). Never use the result to grant anything.
-    pub fn decode_unverified(s: &str) -> Result<Self, TicketError> {
+    pub fn decode_unverified(wire: &Wire, s: &str) -> Result<Self, TicketError> {
         let (ver, payload, _) = Self::split(s)?;
-        if ver != TICKET_V1 {
+        if ver != wire.ticket() {
             return Err(TicketError::Version(ver.to_string()));
         }
         let json = B64.decode(payload).map_err(|_| TicketError::Malformed)?;
@@ -100,18 +101,19 @@ impl Ticket {
     /// Verify a ticket string against auth's public key and the clock.
     /// `skew` is how much clock disagreement to tolerate on `iat`.
     pub fn verify(
+        wire: &Wire,
         s: &str,
         key: &VerifyingKey,
         now: DateTime<Utc>,
         skew: Duration,
     ) -> Result<Self, TicketError> {
         let (ver, payload, sig) = Self::split(s)?;
-        if ver != TICKET_V1 {
+        if ver != wire.ticket() {
             return Err(TicketError::Version(ver.to_string()));
         }
         let sig_bytes = B64.decode(sig).map_err(|_| TicketError::Malformed)?;
         let sig = Signature::from_slice(&sig_bytes).map_err(|_| TicketError::Malformed)?;
-        key.verify(&signed_bytes(payload), &sig)
+        key.verify(&signed_bytes(wire, payload), &sig)
             .map_err(|_| TicketError::Signature)?;
         let json = B64.decode(payload).map_err(|_| TicketError::Malformed)?;
         let t: Ticket = serde_json::from_slice(&json).map_err(|_| TicketError::Malformed)?;
@@ -183,10 +185,16 @@ mod tests {
             Some("someone.test".into()),
             Duration::minutes(10),
         );
-        let s = t.sign(&k);
+        let s = t.sign(&crate::Wire::FOJO, &k);
         assert!(s.starts_with("fojo1."));
-        let back =
-            Ticket::verify(&s, &k.verifying_key(), Utc::now(), Duration::seconds(60)).unwrap();
+        let back = Ticket::verify(
+            &crate::Wire::FOJO,
+            &s,
+            &k.verifying_key(),
+            Utc::now(),
+            Duration::seconds(60),
+        )
+        .unwrap();
         assert_eq!(back, t);
     }
 
@@ -195,9 +203,15 @@ mod tests {
         let k = keys::generate();
         let other = keys::generate();
         let t = Ticket::new("did:plc:abc", None, Duration::minutes(10));
-        let s = t.sign(&k);
+        let s = t.sign(&crate::Wire::FOJO, &k);
         assert_eq!(
-            Ticket::verify(&s, &other.verifying_key(), Utc::now(), Duration::zero()),
+            Ticket::verify(
+                &crate::Wire::FOJO,
+                &s,
+                &other.verifying_key(),
+                Utc::now(),
+                Duration::zero()
+            ),
             Err(TicketError::Signature)
         );
         // tamper the payload
@@ -210,18 +224,31 @@ mod tests {
         parts[1] = &evil_payload;
         let tampered = parts.join(".");
         assert_eq!(
-            Ticket::verify(&tampered, &k.verifying_key(), Utc::now(), Duration::zero()),
+            Ticket::verify(
+                &crate::Wire::FOJO,
+                &tampered,
+                &k.verifying_key(),
+                Utc::now(),
+                Duration::zero()
+            ),
             Err(TicketError::Signature)
         );
         // expired
         let late = Utc::now() + Duration::hours(1);
         assert!(matches!(
-            Ticket::verify(&s, &k.verifying_key(), late, Duration::zero()),
+            Ticket::verify(
+                &crate::Wire::FOJO,
+                &s,
+                &k.verifying_key(),
+                late,
+                Duration::zero()
+            ),
             Err(TicketError::Expired(_))
         ));
         // version downgrade
         assert!(matches!(
             Ticket::verify(
+                &crate::Wire::FOJO,
                 &s.replacen("fojo1", "fojo0", 1),
                 &k.verifying_key(),
                 Utc::now(),
@@ -235,14 +262,17 @@ mod tests {
     fn decode_unverified_reads_payload_only() {
         let k = keys::generate();
         let t = Ticket::new("did:plc:abc", None, Duration::minutes(1));
-        let s = t.sign(&k);
-        assert_eq!(Ticket::decode_unverified(&s).unwrap(), t);
+        let s = t.sign(&crate::Wire::FOJO, &k);
+        assert_eq!(
+            Ticket::decode_unverified(&crate::Wire::FOJO, &s).unwrap(),
+            t
+        );
         // a bad signature still decodes; that is the point and the danger
         let mut parts: Vec<&str> = s.split('.').collect();
         parts[2] = "AAAA";
-        assert!(Ticket::decode_unverified(&parts.join(".")).is_ok());
+        assert!(Ticket::decode_unverified(&crate::Wire::FOJO, &parts.join(".")).is_ok());
         assert_eq!(
-            Ticket::decode_unverified("nope"),
+            Ticket::decode_unverified(&crate::Wire::FOJO, "nope"),
             Err(TicketError::Malformed)
         );
     }

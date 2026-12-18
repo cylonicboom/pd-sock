@@ -70,6 +70,8 @@ impl App {
     pub fn new(cfg: Config, key: SigningKey) -> anyhow::Result<Self> {
         let pubkey_pem = keys::verifying_pem(&key.verifying_key())?;
         let oauth = Arc::new(oauth::build(&cfg)?);
+        // the first App names the pages; a process runs one deployment
+        let _ = PAGE_NAME.set(cfg.client_name.clone());
         Ok(Self {
             cfg,
             key,
@@ -83,7 +85,7 @@ impl App {
     /// Issue a ticket for a DID that has just proven itself. The only place
     /// a ticket is minted.
     pub fn issue(&self, did: &str, handle: Option<String>) -> String {
-        Ticket::new(did, handle, self.cfg.ticket_ttl()).sign(&self.key)
+        Ticket::new(did, handle, self.cfg.ticket_ttl()).sign(self.cfg.wire(), &self.key)
     }
 
     /// Issue a pass for a DID that has just proven itself, bound to the
@@ -96,7 +98,7 @@ impl App {
         device: &ed25519_dalek::VerifyingKey,
     ) -> Option<String> {
         let ttl = self.cfg.pass_ttl()?;
-        Some(Pass::new(did, handle, device, ttl).sign(&self.key))
+        Some(Pass::new(did, handle, device, ttl).sign(self.cfg.wire(), &self.key))
     }
 
     pub fn metadata_doc(&self) -> serde_json::Value {
@@ -535,9 +537,18 @@ async fn callback(
     Ok(Html(body).into_response())
 }
 
+/// `client_name`, for the pages' titles. Error pages have no `App` to ask.
+static PAGE_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 fn page(body: &str) -> String {
+    let name = PAGE_NAME.get().map(String::as_str).unwrap_or("");
+    let title = if name.is_empty() {
+        "Sign-in".to_string()
+    } else {
+        format!("{} sign-in", esc(name))
+    };
     format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Friends of Joanna sign-in</title>\
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title>\
          <style>body{{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem}}\
          pre{{white-space:pre-wrap;word-break:break-all;background:#eee;padding:1rem}}\
          .bad{{background:#fde8e8;padding:.75rem 1rem;border-left:.3rem solid #b00}}</style></head>\
@@ -571,6 +582,60 @@ mod tests {
         Arc::new(App::new(cfg, keys::generate()).unwrap())
     }
 
+    #[test]
+    fn another_deployment_signs_with_its_own_prefixes() {
+        let mut cfg = Config {
+            public_url: Some("https://auth.example.org".into()),
+            ticket_prefix: "sock1".into(),
+            pass_prefix: "sockp1".into(),
+            pass_proof_tag: "sock-pass-proof-v1".into(),
+            ..Default::default()
+        };
+        cfg.validate().unwrap();
+        let app = App::new(cfg, keys::generate()).unwrap();
+        let mine = sockcore::Wire::new("sock1", "sockp1", "sock-pass-proof-v1").unwrap();
+        let vk = app.key.verifying_key();
+        let skew = chrono::Duration::seconds(5);
+
+        let t = app.issue("did:plc:abc", None);
+        assert!(t.starts_with("sock1."));
+        Ticket::verify(&mine, &t, &vk, Utc::now(), skew).unwrap();
+        assert!(Ticket::verify(&sockcore::Wire::FOJO, &t, &vk, Utc::now(), skew).is_err());
+
+        let device = keys::generate();
+        let p = app
+            .issue_pass("did:plc:abc", None, &device.verifying_key())
+            .unwrap();
+        assert!(p.starts_with("sockp1."));
+        let (n, s) = ([1u8; 32], [2u8; 32]);
+        let token = pass::present(&mine, &p, &device, &n, &s);
+        let ok = pass::Revoked::default();
+        pass::verify_presented(&mine, &token, &vk, Utc::now(), skew, &n, &s, &ok).unwrap();
+        // fojo's checker turns it away
+        assert!(pass::verify_presented(
+            &sockcore::Wire::FOJO,
+            &token,
+            &vk,
+            Utc::now(),
+            skew,
+            &n,
+            &s,
+            &ok
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn bad_prefixes_stop_auth_starting() {
+        let mut cfg = Config {
+            public_url: Some("https://auth.example.org".into()),
+            ticket_prefix: "same".into(),
+            pass_prefix: "same".into(),
+            ..Default::default()
+        };
+        assert!(cfg.validate().is_err());
+    }
+
     async fn get_text(r: Router, path: &str) -> (StatusCode, String, String) {
         let resp = r
             .oneshot(Request::get(path).body(Body::empty()).unwrap())
@@ -594,12 +659,20 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(ct.starts_with("text/plain"));
         let vk = keys::verifying_from_pem(&pem).unwrap();
-        let t = Ticket::verify(&ticket, &vk, Utc::now(), chrono::Duration::seconds(5)).unwrap();
+        let t = Ticket::verify(
+            &sockcore::Wire::FOJO,
+            &ticket,
+            &vk,
+            Utc::now(),
+            chrono::Duration::seconds(5),
+        )
+        .unwrap();
         assert_eq!(t.did, "did:plc:abc");
         assert_eq!(t.handle.as_deref(), Some("someone.test"));
         assert_eq!(t.exp - t.iat, chrono::Duration::seconds(30));
         // and not with someone else's key
         assert!(Ticket::verify(
+            &sockcore::Wire::FOJO,
             &ticket,
             &keys::generate().verifying_key(),
             Utc::now(),
@@ -617,8 +690,9 @@ mod tests {
             .unwrap();
         let vk = app.key.verifying_key();
         let (n, s) = ([1u8; 32], [2u8; 32]);
-        let token = pass::present(&p, &device, &n, &s);
+        let token = pass::present(&sockcore::Wire::FOJO, &p, &device, &n, &s);
         let got = pass::verify_presented(
+            &sockcore::Wire::FOJO,
             &token,
             &vk,
             Utc::now(),
@@ -750,7 +824,8 @@ mod tests {
         let got = v["pass"].as_str().unwrap();
         let (n, s) = ([1u8; 32], [2u8; 32]);
         pass::verify_presented(
-            &pass::present(got, &device, &n, &s),
+            &sockcore::Wire::FOJO,
+            &pass::present(&sockcore::Wire::FOJO, got, &device, &n, &s),
             &app.key.verifying_key(),
             Utc::now(),
             chrono::Duration::seconds(5),

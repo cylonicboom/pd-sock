@@ -199,8 +199,8 @@ fn presented(auth: &SigningKey, nonce: &[u8; 32], serverid: &[u8; 32]) -> String
         &device.verifying_key(),
         chrono::Duration::days(30),
     )
-    .sign(auth);
-    pass::present(&s, &device, nonce, serverid)
+    .sign(&sockcore::Wire::FOJO, auth);
+    pass::present(&sockcore::Wire::FOJO, &s, &device, nonce, serverid)
 }
 
 fn join_event(
@@ -245,7 +245,8 @@ fn answers_joins_and_leaves_on_sigterm() {
         "verdict 3 deny bad signature"
     );
     // a ten-minute ticket still works, the way it does at the sidecar
-    let t = Ticket::new(DID, None, chrono::Duration::minutes(10)).sign(&auth);
+    let t =
+        Ticket::new(DID, None, chrono::Duration::minutes(10)).sign(&sockcore::Wire::FOJO, &auth);
     assert_eq!(
         pd.join(
             sub,

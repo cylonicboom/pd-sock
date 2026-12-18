@@ -30,7 +30,13 @@ pub async fn run(
                 revoked_file.as_deref().unwrap_or(Path::new("")).display()
             );
         }
-        sockcore::verdict::decide(event, &key, Utc::now(), revoked.as_ref().ok())
+        sockcore::verdict::decide(
+            &sockcore::Wire::FOJO,
+            event,
+            &key,
+            Utc::now(),
+            revoked.as_ref().ok(),
+        )
     };
     sockcore::verdict::run(api_json, decider, shutdown).await
 }

@@ -15,6 +15,7 @@ use std::time::Duration;
 use crate::intercom::{ApiInfo, Event, Intercom};
 use crate::pass::{self, PassError, Revoked};
 use crate::ticket::Ticket;
+use crate::wire::Wire;
 use chrono::{DateTime, Utc};
 use ed25519_dalek::VerifyingKey;
 use tokio::sync::watch;
@@ -49,6 +50,7 @@ pub struct JoinVerdict {
 /// a pass is then refused (nobody can be told apart from a revoked player),
 /// a ticket is not (the list says nothing about tickets).
 pub fn decide(
+    wire: &Wire,
     event: &Event,
     key: &VerifyingKey,
     now: DateTime<Utc>,
@@ -66,7 +68,7 @@ pub fn decide(
         Some(t) if t.trim().is_empty() => Decision::Deny {
             reason: "no ticket".into(),
         },
-        Some(t) if pass::looks_like_pass(t) => {
+        Some(t) if pass::looks_like_pass(wire, t) => {
             let hex = |k: &str| {
                 event
                     .rest
@@ -79,7 +81,9 @@ pub fn decide(
                     reason: "server cannot read its revoked list".into(),
                 },
                 (Some(nonce), Some(serverid), Some(revoked)) => {
-                    match pass::verify_presented(t, key, now, skew, &nonce, &serverid, revoked) {
+                    match pass::verify_presented(
+                        wire, t, key, now, skew, &nonce, &serverid, revoked,
+                    ) {
                         Ok(p) => Decision::Accept { did: p.did },
                         Err(e) => Decision::Deny {
                             reason: pass_deny_reason(&e),
@@ -94,7 +98,7 @@ pub fn decide(
                 },
             }
         }
-        Some(t) => match Ticket::verify(t, key, now, skew) {
+        Some(t) => match Ticket::verify(wire, t, key, now, skew) {
             Ok(ticket) => Decision::Accept { did: ticket.did },
             Err(e) => Decision::Deny {
                 reason: deny_reason(&e),
@@ -283,9 +287,11 @@ mod tests {
     #[test]
     fn good_ticket_accepts_with_did() {
         let k = keys::generate();
-        let t = Ticket::new("did:plc:abc", None, chrono::Duration::minutes(5)).sign(&k);
+        let t = Ticket::new("did:plc:abc", None, chrono::Duration::minutes(5))
+            .sign(&crate::Wire::FOJO, &k);
         let e = event(&format!(r#"{{"event":"join","joinid":7,"ticket":"{t}"}}"#));
         let v = decide(
+            &crate::Wire::FOJO,
             &e,
             &k.verifying_key(),
             Utc::now(),
@@ -323,13 +329,19 @@ mod tests {
             &device.verifying_key(),
             chrono::Duration::days(30),
         );
-        let s = p.sign(&auth);
-        let token = pass::present(&s, &device, &n, &sid);
+        let s = p.sign(&crate::Wire::FOJO, &auth);
+        let token = pass::present(&crate::Wire::FOJO, &s, &device, &n, &sid);
         let none = Revoked::default();
         let verdict = |e: &Event, r: &Revoked| {
-            decide(e, &auth.verifying_key(), Utc::now(), Some(r))
-                .unwrap()
-                .decision
+            decide(
+                &crate::Wire::FOJO,
+                e,
+                &auth.verifying_key(),
+                Utc::now(),
+                Some(r),
+            )
+            .unwrap()
+            .decision
         };
         let deny = |why: &str| Decision::Deny { reason: why.into() };
 
@@ -366,15 +378,22 @@ mod tests {
         assert_eq!(verdict(&e, &none), deny("this server cannot check a pass"));
         // the list could not be read: passes stop, tickets do not
         let unread = |e: &Event| {
-            decide(e, &auth.verifying_key(), Utc::now(), None)
-                .unwrap()
-                .decision
+            decide(
+                &crate::Wire::FOJO,
+                e,
+                &auth.verifying_key(),
+                Utc::now(),
+                None,
+            )
+            .unwrap()
+            .decision
         };
         assert_eq!(
             unread(&pass_event(&token, &n, &sid)),
             deny("server cannot read its revoked list")
         );
-        let t2 = Ticket::new("did:plc:t", None, chrono::Duration::minutes(5)).sign(&auth);
+        let t2 = Ticket::new("did:plc:t", None, chrono::Duration::minutes(5))
+            .sign(&crate::Wire::FOJO, &auth);
         assert_eq!(
             unread(&pass_event(&t2, &n, &sid)),
             Decision::Accept {
@@ -382,7 +401,8 @@ mod tests {
             }
         );
         // a ticket still works beside it, with or without the challenge
-        let t = Ticket::new("did:plc:t", None, chrono::Duration::minutes(5)).sign(&auth);
+        let t = Ticket::new("did:plc:t", None, chrono::Duration::minutes(5))
+            .sign(&crate::Wire::FOJO, &auth);
         assert_eq!(
             verdict(&pass_event(&t, &n, &sid), &none),
             Decision::Accept {
@@ -396,6 +416,7 @@ mod tests {
         let k = keys::generate();
         let e = event(r#"{"event":"join","joinid":1}"#);
         let v = decide(
+            &crate::Wire::FOJO,
             &e,
             &k.verifying_key(),
             Utc::now(),
@@ -411,6 +432,7 @@ mod tests {
         let e = event(r#"{"event":"join","joinid":1,"ticket":""}"#);
         assert_eq!(
             decide(
+                &crate::Wire::FOJO,
                 &e,
                 &k.verifying_key(),
                 Utc::now(),
@@ -428,10 +450,12 @@ mod tests {
     fn wrong_key_and_expired_deny() {
         let k = keys::generate();
         let other = keys::generate();
-        let t = Ticket::new("did:plc:abc", None, chrono::Duration::minutes(5)).sign(&other);
+        let t = Ticket::new("did:plc:abc", None, chrono::Duration::minutes(5))
+            .sign(&crate::Wire::FOJO, &other);
         let e = event(&format!(r#"{{"event":"join","joinid":2,"ticket":"{t}"}}"#));
         assert_eq!(
             decide(
+                &crate::Wire::FOJO,
                 &e,
                 &k.verifying_key(),
                 Utc::now(),
@@ -443,13 +467,20 @@ mod tests {
                 reason: "bad signature".into()
             }
         );
-        let t = Ticket::new("did:plc:abc", None, chrono::Duration::minutes(5)).sign(&k);
+        let t = Ticket::new("did:plc:abc", None, chrono::Duration::minutes(5))
+            .sign(&crate::Wire::FOJO, &k);
         let e = event(&format!(r#"{{"event":"join","joinid":2,"ticket":"{t}"}}"#));
         let later = Utc::now() + chrono::Duration::hours(1);
         assert_eq!(
-            decide(&e, &k.verifying_key(), later, Some(&Revoked::default()))
-                .unwrap()
-                .decision,
+            decide(
+                &crate::Wire::FOJO,
+                &e,
+                &k.verifying_key(),
+                later,
+                Some(&Revoked::default())
+            )
+            .unwrap()
+            .decision,
             Decision::Deny {
                 reason: "ticket expired".into()
             }
@@ -457,6 +488,7 @@ mod tests {
         let e = event(r#"{"event":"join","joinid":2,"ticket":"garbage"}"#);
         assert_eq!(
             decide(
+                &crate::Wire::FOJO,
                 &e,
                 &k.verifying_key(),
                 Utc::now(),
@@ -492,6 +524,7 @@ mod tests {
     fn malformed_and_foreign_events_are_skipped() {
         let k = keys::generate();
         assert!(decide(
+            &crate::Wire::FOJO,
             &event(r#"{"event":"join"}"#),
             &k.verifying_key(),
             Utc::now(),
@@ -499,6 +532,7 @@ mod tests {
         )
         .is_none());
         assert!(decide(
+            &crate::Wire::FOJO,
             &event(r#"{"event":"join","joinid":"seven"}"#),
             &k.verifying_key(),
             Utc::now(),
@@ -506,6 +540,7 @@ mod tests {
         )
         .is_none());
         assert!(decide(
+            &crate::Wire::FOJO,
             &event(r#"{"event":"join","joinid":-1}"#),
             &k.verifying_key(),
             Utc::now(),
@@ -513,6 +548,7 @@ mod tests {
         )
         .is_none());
         assert!(decide(
+            &crate::Wire::FOJO,
             &event(r#"{"event":"leave","joinid":3}"#),
             &k.verifying_key(),
             Utc::now(),

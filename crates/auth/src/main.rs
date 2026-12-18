@@ -1,4 +1,4 @@
-//! `auth`: the one fojo service that talks to an identity provider.
+//! `auth`: the one service that talks to an identity provider.
 //!
 //! Identity is atproto (Bluesky) only. A player's browser lands on
 //! `/login`, goes through their PDS's OAuth flow, and comes back to
@@ -21,10 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(
-    name = "auth",
-    about = "fojo sign-in: atproto OAuth in, signed tickets out"
-)]
+#[command(name = "auth", about = "sign-in: atproto OAuth in, signed tickets out")]
 struct Cli {
     /// Config file (TOML). Missing file means defaults + env.
     #[arg(long, default_value = "auth.toml", global = true)]

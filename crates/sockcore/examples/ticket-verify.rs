@@ -43,7 +43,13 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match Ticket::verify(&ticket, &key, Utc::now(), Duration::seconds(SKEW_SECS)) {
+    match Ticket::verify(
+        &sockcore::Wire::FOJO,
+        &ticket,
+        &key,
+        Utc::now(),
+        Duration::seconds(SKEW_SECS),
+    ) {
         Ok(t) => {
             println!(
                 "verified: did={} handle={} exp={}",

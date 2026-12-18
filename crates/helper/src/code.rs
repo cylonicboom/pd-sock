@@ -391,14 +391,14 @@ mod tests {
                             Some("someone.test".into()),
                             chrono::Duration::minutes(10),
                         )
-                        .sign(&k);
+                        .sign(&sockcore::Wire::FOJO, &k);
                         let p = Pass::new(
                             "did:plc:abc",
                             Some("someone.test".into()),
                             &dk,
                             chrono::Duration::days(30),
                         )
-                        .sign(&k);
+                        .sign(&sockcore::Wire::FOJO, &k);
                         serde_json::json!({ "status": "granted", "ticket": t, "pass": p })
                     }
                 } else {
@@ -467,8 +467,15 @@ mod tests {
         assert_eq!(store.load_ticket().unwrap().unwrap().did, "did:plc:abc");
         let sp = store.load_pass().unwrap().unwrap();
         let (n, s) = ([1u8; 32], [2u8; 32]);
-        let token = sockcore::pass::present(&sp.pass, &sp.device_key().unwrap(), &n, &s);
+        let token = sockcore::pass::present(
+            &sockcore::Wire::FOJO,
+            &sp.pass,
+            &sp.device_key().unwrap(),
+            &n,
+            &s,
+        );
         sockcore::pass::verify_presented(
+            &sockcore::Wire::FOJO,
             &token,
             &auth_key.verifying_key(),
             chrono::Utc::now(),

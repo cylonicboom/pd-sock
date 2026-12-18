@@ -323,7 +323,8 @@ fn pass(store: &Store, path_only: bool) -> Result<()> {
     let Some(p) = store.load_pass()? else {
         return Err(anyhow!("no pass; run `fojo-helper login` first"));
     };
-    let decoded = sockcore::pass::Pass::decode_unverified(&p.pass).map_err(|e| anyhow!("{e}"))?;
+    let decoded = sockcore::pass::Pass::decode_unverified(&sockcore::Wire::FOJO, &p.pass)
+        .map_err(|e| anyhow!("{e}"))?;
     let status = if chrono::Utc::now() > decoded.exp {
         "EXPIRED - sign in again"
     } else {

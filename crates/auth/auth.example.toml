@@ -32,3 +32,11 @@ client_name = "Friends of Joanna"
 # lan/, where it is https://plc.<domain>. Extra trust roots for that stack
 # come from FOJO_CA_BUNDLE, the same env every fojo service reads.
 plc_url = "https://plc.directory"
+
+# What this deployment writes on its tickets and passes. These are wire
+# format: whatever checks a ticket or pass (a sidecar, a game) must use the
+# same three, and changing them breaks every pass already issued. Unset,
+# they are fojo's, which is what fojo's sidecars and pd expect.
+# ticket_prefix = "fojo1"
+# pass_prefix = "fojop1"
+# pass_proof_tag = "fojo-pass-proof-v1"

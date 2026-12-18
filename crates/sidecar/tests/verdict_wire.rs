@@ -180,7 +180,7 @@ impl Rig {
     }
 
     fn ticket(&self, ttl: Ttl) -> String {
-        Ticket::new(DID, Some("joanna.fojo.lan".into()), ttl).sign(&self.key)
+        Ticket::new(DID, Some("joanna.fojo.lan".into()), ttl).sign(&sockcore::Wire::FOJO, &self.key)
     }
 }
 
@@ -226,7 +226,7 @@ fn expired_ticket_is_denied() {
 #[test]
 fn ticket_from_another_key_is_denied() {
     let (_rig, pd, sub) = required();
-    let t = Ticket::new(DID, None, Ttl::minutes(10)).sign(&keys::generate());
+    let t = Ticket::new(DID, None, Ttl::minutes(10)).sign(&sockcore::Wire::FOJO, &keys::generate());
     assert_eq!(pd.join(sub, 4, Some(&t)), "verdict 4 deny bad signature");
 }
 

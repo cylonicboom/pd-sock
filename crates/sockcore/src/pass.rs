@@ -19,9 +19,11 @@
 //! another server has another id.
 //!
 //! Encodings
-//!   pass:      `fojop1.<base64url(json payload)>.<base64url(auth sig)>`
+//!   pass:      `<pass>.<base64url(json payload)>.<base64url(auth sig)>`
 //!   presented: `<pass>~<base64url(proof sig)>`
-//!   proof sig: ed25519(device key, PROOF_TAG || nonce[32] || serverid[32] || pass bytes)
+//!   proof sig: ed25519(device key, <proof tag>\0 || nonce[32] || serverid[32] || pass bytes)
+//! `<pass>` and `<proof tag>` are the deployment's ([`Wire`]; fojo's are
+//! `fojop1` and `fojo-pass-proof-v1`).
 //! The version tag is signed (prefixed to the payload) as in tickets, and
 //! the proof's tag keeps a device key from being talked into signing
 //! anything that is not a join.
@@ -36,12 +38,10 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const PASS_V1: &str = "fojop1";
+use crate::wire::Wire;
 /// What separates the pass from its proof in a presented token. Not a
 /// base64url character and not a '.', so the split is unambiguous.
 pub const PROOF_SEP: char = '~';
-/// Domain separation for the proof signature.
-pub const PROOF_TAG: &[u8] = b"fojo-pass-proof-v1\0";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Pass {
@@ -77,18 +77,19 @@ pub enum PassError {
     Proof,
 }
 
-fn signed_bytes(payload_b64: &str) -> Vec<u8> {
-    let mut v = Vec::with_capacity(PASS_V1.len() + 1 + payload_b64.len());
-    v.extend_from_slice(PASS_V1.as_bytes());
+fn signed_bytes(wire: &Wire, payload_b64: &str) -> Vec<u8> {
+    let mut v = Vec::with_capacity(wire.pass().len() + 1 + payload_b64.len());
+    v.extend_from_slice(wire.pass().as_bytes());
     v.push(b'.');
     v.extend_from_slice(payload_b64.as_bytes());
     v
 }
 
 /// The bytes a device key signs to answer one server's challenge.
-pub fn proof_bytes(nonce: &[u8; 32], serverid: &[u8; 32], pass: &str) -> Vec<u8> {
-    let mut v = Vec::with_capacity(PROOF_TAG.len() + 64 + pass.len());
-    v.extend_from_slice(PROOF_TAG);
+pub fn proof_bytes(wire: &Wire, nonce: &[u8; 32], serverid: &[u8; 32], pass: &str) -> Vec<u8> {
+    let tag = wire.proof_tag_bytes();
+    let mut v = Vec::with_capacity(tag.len() + 64 + pass.len());
+    v.extend_from_slice(&tag);
     v.extend_from_slice(nonce);
     v.extend_from_slice(serverid);
     v.extend_from_slice(pass.as_bytes());
@@ -109,8 +110,10 @@ pub fn key_from_text(s: &str) -> Result<VerifyingKey, PassError> {
 
 /// Is this string a pass (alone or presented with a proof)? Tickets and
 /// passes share one field on the wire; the version tag tells them apart.
-pub fn looks_like_pass(s: &str) -> bool {
-    s.trim_start().starts_with("fojop1.")
+pub fn looks_like_pass(wire: &Wire, s: &str) -> bool {
+    s.trim_start()
+        .strip_prefix(wire.pass())
+        .is_some_and(|rest| rest.starts_with('.'))
 }
 
 impl Pass {
@@ -131,10 +134,10 @@ impl Pass {
     }
 
     /// auth's signature. The only thing that makes a pass.
-    pub fn sign(&self, auth: &SigningKey) -> String {
+    pub fn sign(&self, wire: &Wire, auth: &SigningKey) -> String {
         let payload = B64.encode(serde_json::to_vec(self).expect("pass serialises"));
-        let sig = auth.sign(&signed_bytes(&payload));
-        format!("{PASS_V1}.{payload}.{}", B64.encode(sig.to_bytes()))
+        let sig = auth.sign(&signed_bytes(wire, &payload));
+        format!("{}.{payload}.{}", wire.pass(), B64.encode(sig.to_bytes()))
     }
 
     fn split(s: &str) -> Result<(&str, &str, &str), PassError> {
@@ -147,10 +150,10 @@ impl Pass {
 
     /// Decode the payload WITHOUT verifying anything. For display on the
     /// machine that holds the pass. Never use the result to grant anything.
-    pub fn decode_unverified(s: &str) -> Result<Self, PassError> {
+    pub fn decode_unverified(wire: &Wire, s: &str) -> Result<Self, PassError> {
         let pass = s.trim().split(PROOF_SEP).next().unwrap_or("");
         let (ver, payload, _) = Self::split(pass)?;
-        if ver != PASS_V1 {
+        if ver != wire.pass() {
             return Err(PassError::Version(ver.to_string()));
         }
         let json = B64.decode(payload).map_err(|_| PassError::Malformed)?;
@@ -161,18 +164,19 @@ impl Pass {
     /// pass is real; it does NOT say the presenter is its owner. Use
     /// [`verify_presented`] to admit anyone.
     pub fn verify(
+        wire: &Wire,
         pass: &str,
         auth: &VerifyingKey,
         now: DateTime<Utc>,
         skew: Duration,
     ) -> Result<Self, PassError> {
         let (ver, payload, sig) = Self::split(pass)?;
-        if ver != PASS_V1 {
+        if ver != wire.pass() {
             return Err(PassError::Version(ver.to_string()));
         }
         let sig_bytes = B64.decode(sig).map_err(|_| PassError::Malformed)?;
         let sig = Signature::from_slice(&sig_bytes).map_err(|_| PassError::Malformed)?;
-        auth.verify(&signed_bytes(payload), &sig)
+        auth.verify(&signed_bytes(wire, payload), &sig)
             .map_err(|_| PassError::Signature)?;
         let json = B64.decode(payload).map_err(|_| PassError::Malformed)?;
         let p: Pass = serde_json::from_slice(&json).map_err(|_| PassError::Malformed)?;
@@ -189,15 +193,23 @@ impl Pass {
 /// What the player's machine does at a join: pass + proof for one
 /// challenge. pd does this in C (monocypher); this is the same thing for
 /// the helper's own checks and for tests.
-pub fn present(pass: &str, device: &SigningKey, nonce: &[u8; 32], serverid: &[u8; 32]) -> String {
+pub fn present(
+    wire: &Wire,
+    pass: &str,
+    device: &SigningKey,
+    nonce: &[u8; 32],
+    serverid: &[u8; 32],
+) -> String {
     let pass = pass.trim();
-    let sig = device.sign(&proof_bytes(nonce, serverid, pass));
+    let sig = device.sign(&proof_bytes(wire, nonce, serverid, pass));
     format!("{pass}{PROOF_SEP}{}", B64.encode(sig.to_bytes()))
 }
 
 /// Admit a presented pass: auth signed it, it is in date, its key is not
 /// revoked, and the proof is that key's signature over THIS challenge.
+#[allow(clippy::too_many_arguments)]
 pub fn verify_presented(
+    wire: &Wire,
     token: &str,
     auth: &VerifyingKey,
     now: DateTime<Utc>,
@@ -212,11 +224,11 @@ pub fn verify_presented(
         _ => {
             // still say what is wrong with the pass itself first, so a
             // forged or expired one is not reported as "no proof"
-            Pass::verify(token.trim_end_matches(PROOF_SEP), auth, now, skew)?;
+            Pass::verify(wire, token.trim_end_matches(PROOF_SEP), auth, now, skew)?;
             return Err(PassError::NoProof);
         }
     };
-    let p = Pass::verify(pass, auth, now, skew)?;
+    let p = Pass::verify(wire, pass, auth, now, skew)?;
     if revoked.has(&p.key) {
         return Err(PassError::Revoked);
     }
@@ -224,7 +236,7 @@ pub fn verify_presented(
     let sig_bytes = B64.decode(proof).map_err(|_| PassError::Proof)?;
     let sig = Signature::from_slice(&sig_bytes).map_err(|_| PassError::Proof)?;
     device
-        .verify(&proof_bytes(nonce, serverid, pass), &sig)
+        .verify(&proof_bytes(wire, nonce, serverid, pass), &sig)
         .map_err(|_| PassError::Proof)?;
     Ok(p)
 }
@@ -309,7 +321,7 @@ mod tests {
             &device.verifying_key(),
             Duration::days(30),
         );
-        let s = p.sign(&auth);
+        let s = p.sign(&crate::Wire::FOJO, &auth);
         (auth, device, s, p)
     }
 
@@ -320,6 +332,7 @@ mod tests {
         s: &[u8; 32],
     ) -> Result<Pass, PassError> {
         verify_presented(
+            &crate::Wire::FOJO,
             token,
             &auth.verifying_key(),
             Utc::now(),
@@ -334,12 +347,15 @@ mod tests {
     fn present_and_verify_roundtrip() {
         let (auth, device, s, p) = setup();
         assert!(s.starts_with("fojop1."));
-        assert!(looks_like_pass(&s));
-        assert!(!looks_like_pass("fojo1.a.b"));
-        let token = present(&s, &device, &N, &S);
+        assert!(looks_like_pass(&crate::Wire::FOJO, &s));
+        assert!(!looks_like_pass(&crate::Wire::FOJO, "fojo1.a.b"));
+        let token = present(&crate::Wire::FOJO, &s, &device, &N, &S);
         assert_eq!(check(&token, &auth, &N, &S).unwrap(), p);
-        assert_eq!(Pass::decode_unverified(&token).unwrap(), p);
-        assert_eq!(Pass::decode_unverified(&s).unwrap(), p);
+        assert_eq!(
+            Pass::decode_unverified(&crate::Wire::FOJO, &token).unwrap(),
+            p
+        );
+        assert_eq!(Pass::decode_unverified(&crate::Wire::FOJO, &s).unwrap(), p);
     }
 
     #[test]
@@ -359,7 +375,7 @@ mod tests {
     #[test]
     fn a_capture_replays_nowhere() {
         let (auth, device, s, _) = setup();
-        let token = present(&s, &device, &N, &S);
+        let token = present(&crate::Wire::FOJO, &s, &device, &N, &S);
         // another join: another nonce
         assert_eq!(check(&token, &auth, &[8; 32], &S), Err(PassError::Proof));
         // another server: another id
@@ -370,7 +386,7 @@ mod tests {
     fn someone_elses_key_cannot_present_it() {
         let (auth, _device, s, _) = setup();
         let thief = keys::generate();
-        let token = present(&s, &thief, &N, &S);
+        let token = present(&crate::Wire::FOJO, &s, &thief, &N, &S);
         assert_eq!(check(&token, &auth, &N, &S), Err(PassError::Proof));
     }
 
@@ -386,15 +402,15 @@ mod tests {
             &device.verifying_key(),
             Duration::days(30),
         )
-        .sign(&auth);
+        .sign(&crate::Wire::FOJO, &auth);
         let b = Pass::new(
             "did:plc:b",
             None,
             &device.verifying_key(),
             Duration::days(30),
         )
-        .sign(&auth);
-        let token_a = present(&a, &device, &N, &S);
+        .sign(&crate::Wire::FOJO, &auth);
+        let token_a = present(&crate::Wire::FOJO, &a, &device, &N, &S);
         let proof = token_a.split_once(PROOF_SEP).unwrap().1;
         assert_eq!(
             check(&format!("{b}~{proof}"), &auth, &N, &S),
@@ -406,7 +422,7 @@ mod tests {
     fn rejects_forgery_tamper_expiry_and_version() {
         let (auth, device, s, p) = setup();
         let other = keys::generate();
-        let token = present(&s, &device, &N, &S);
+        let token = present(&crate::Wire::FOJO, &s, &device, &N, &S);
         assert_eq!(check(&token, &other, &N, &S), Err(PassError::Signature));
 
         // swap the key in the payload for the thief's own: auth's signature breaks
@@ -418,12 +434,13 @@ mod tests {
         let mut parts: Vec<&str> = s.split('.').collect();
         let evil_payload = B64.encode(serde_json::to_vec(&evil).unwrap());
         parts[1] = &evil_payload;
-        let forged = present(&parts.join("."), &thief, &N, &S);
+        let forged = present(&crate::Wire::FOJO, &parts.join("."), &thief, &N, &S);
         assert_eq!(check(&forged, &auth, &N, &S), Err(PassError::Signature));
 
         let late = Utc::now() + Duration::days(31);
         assert!(matches!(
             verify_presented(
+                &crate::Wire::FOJO,
                 &token,
                 &auth.verifying_key(),
                 late,
@@ -437,6 +454,7 @@ mod tests {
         // an expired bare pass says expired, not "no proof"
         assert!(matches!(
             verify_presented(
+                &crate::Wire::FOJO,
                 &s,
                 &auth.verifying_key(),
                 late,
@@ -453,20 +471,22 @@ mod tests {
         ));
         // a ticket is not a pass and a pass is not a ticket
         assert!(crate::ticket::Ticket::verify(
+            &crate::Wire::FOJO,
             &s,
             &auth.verifying_key(),
             Utc::now(),
             Duration::zero()
         )
         .is_err());
-        let t = crate::ticket::Ticket::new("did:plc:abc", None, Duration::minutes(10)).sign(&auth);
+        let t = crate::ticket::Ticket::new("did:plc:abc", None, Duration::minutes(10))
+            .sign(&crate::Wire::FOJO, &auth);
         assert!(check(&t, &auth, &N, &S).is_err());
     }
 
     #[test]
     fn revoked_by_key() {
         let (auth, device, s, p) = setup();
-        let token = present(&s, &device, &N, &S);
+        let token = present(&crate::Wire::FOJO, &s, &device, &N, &S);
         let list = Revoked::parse(&format!(
             "# lost laptop, 2026-12-01\nkey:{}  # joanna\n\nAAAA\n",
             p.key
@@ -474,6 +494,7 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(
             verify_presented(
+                &crate::Wire::FOJO,
                 &token,
                 &auth.verifying_key(),
                 Utc::now(),
@@ -509,15 +530,16 @@ mod tests {
             iat: Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap(),
             exp: Utc.with_ymd_and_hms(2026, 12, 31, 0, 0, 0).unwrap(),
         };
-        let s = p.sign(&auth);
+        let s = p.sign(&crate::Wire::FOJO, &auth);
         let nonce: [u8; 32] = core::array::from_fn(|i| i as u8);
         let serverid: [u8; 32] = core::array::from_fn(|i| 0xa0 + i as u8);
-        let token = present(&s, &device, &nonce, &serverid);
+        let token = present(&crate::Wire::FOJO, &s, &device, &nonce, &serverid);
         assert_eq!(s, VECTOR_PASS);
         assert_eq!(token, format!("{VECTOR_PASS}~{VECTOR_PROOF}"));
         let now = Utc.with_ymd_and_hms(2026, 12, 2, 0, 0, 0).unwrap();
         assert_eq!(
             verify_presented(
+                &crate::Wire::FOJO,
                 &token,
                 &auth.verifying_key(),
                 now,
