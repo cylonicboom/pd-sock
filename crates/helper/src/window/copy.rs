@@ -154,6 +154,30 @@ pub fn sign_in_failed(why: &str) -> String {
     format!("PLACEHOLDER sign-in didn't work: {why}")
 }
 
+// host
+pub const HOST_TITLE: &str = "PLACEHOLDER Host";
+pub const HOST_MODE_COMBAT: &str = "PLACEHOLDER Combat Simulator";
+pub const HOST_OPEN: &str = "PLACEHOLDER open";
+pub const HOST_QUIET: &str = "PLACEHOLDER quiet";
+pub const HOST_OPEN_IS: &str = "PLACEHOLDER listed, and the router is asked to open the port";
+pub const HOST_QUIET_IS: &str =
+    "PLACEHOLDER not listed, no router port: people join by your address";
+pub const HOST_ANYONE: &str = "PLACEHOLDER anyone";
+pub const HOST_SIGNED_IN: &str = "PLACEHOLDER signed-in players";
+pub const HOST_TEAM: &str = "PLACEHOLDER Team Missions";
+pub const HOST_TEAM_WAITS: &str = "PLACEHOLDER not yet: host Team Missions from the game";
+pub const HOST_START: &str = "PLACEHOLDER Start hosting";
+
+pub fn host_reach(r: &str) -> String {
+    format!("PLACEHOLDER reach: {r}")
+}
+pub fn host_who(w: &str) -> String {
+    format!("PLACEHOLDER who can join: {w}")
+}
+pub fn hosting(label: &str) -> String {
+    format!("PLACEHOLDER hosting with {label}")
+}
+
 // settings
 pub const SETTINGS_TITLE: &str = "PLACEHOLDER Settings";
 pub const SAVE_FOLDER: &str = "PLACEHOLDER Open the save folder";

@@ -16,6 +16,7 @@
 mod browse;
 pub mod copy;
 mod home;
+mod host;
 mod pad;
 mod prefs;
 mod servers;
@@ -48,6 +49,7 @@ pub enum Screen {
     /// One row of the server list, by its place in the list.
     Server(usize),
     SignIn,
+    Host,
 }
 
 /// What choosing a row does.
@@ -69,6 +71,9 @@ pub enum Action {
     Copy(String),
     StartSignIn,
     OpenUrl(String),
+    ToggleHostQuiet,
+    ToggleHostSignIn,
+    Host,
 }
 
 /// One row: what it says, whether it can be chosen, what choosing does.
@@ -242,6 +247,7 @@ impl State {
             Screen::Servers => servers::list(self),
             Screen::Server(i) => servers::one(self, i),
             Screen::SignIn => signin::view(self),
+            Screen::Host => host::view(self),
         }
     }
 
@@ -320,6 +326,20 @@ impl State {
             }
             Action::Join(i) => {
                 if let Err(e) = self.join(i, rt) {
+                    self.status = copy::failed(&format!("{e:#}"));
+                }
+            }
+            Action::ToggleHostQuiet => {
+                self.prefs.host_quiet = !self.prefs.host_quiet;
+                self.save_prefs();
+            }
+            Action::ToggleHostSignIn => {
+                self.prefs.host_signin = !self.prefs.host_signin;
+                self.save_prefs();
+            }
+            Action::Host => {
+                let a = host::args(self.prefs.host_quiet, self.prefs.host_signin);
+                if let Err(e) = self.start_game("current", a, rt, copy::hosting) {
                     self.status = copy::failed(&format!("{e:#}"));
                 }
             }
@@ -1067,6 +1087,37 @@ mod tests {
         let args = std::fs::read_to_string(saves.join("args.txt")).unwrap();
         assert!(args.contains("--connect 127.0.0.1:9"), "{args}");
         assert_eq!(st.current().unwrap().id, mine);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn host_runs_current_with_the_picks() {
+        let rt = Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let saves = dir.path().join("saves");
+        let mine = plant_runnable(dir.path(), "mine");
+        std::fs::write(
+            dir.path().join(prefs::PREFS_FILE),
+            serde_json::json!({ "savedir": saves }).to_string(),
+        )
+        .unwrap();
+        let mut st = State::new(dir.path().to_path_buf());
+        st.perform(Action::MakeCurrent(mine), rt.handle());
+        st.perform(Action::Go(Screen::Host), rt.handle());
+        st.perform(Action::ToggleHostQuiet, rt.handle());
+        st.perform(Action::ToggleHostSignIn, rt.handle());
+        assert!(Prefs::load(dir.path()).host_quiet);
+        st.perform(Action::Host, rt.handle());
+        assert_eq!(st.status, copy::hosting("mine"));
+        while st.playing().is_some() {
+            std::thread::sleep(Duration::from_millis(5));
+            st.tick(rt.handle());
+        }
+        let args = std::fs::read_to_string(saves.join("args.txt")).unwrap();
+        assert!(
+            args.contains("--host --no-advertise --no-upnp --verify required"),
+            "{args}"
+        );
     }
 
     #[test]

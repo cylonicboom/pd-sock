@@ -17,6 +17,12 @@ pub struct Prefs {
     /// advanced switch").
     #[serde(default)]
     pub advanced: bool,
+    /// Host: off the master list and the router.
+    #[serde(default)]
+    pub host_quiet: bool,
+    /// Host: players must be signed in.
+    #[serde(default)]
+    pub host_signin: bool,
     /// The save folder, when the player chose one; else pd's own default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub savedir: Option<PathBuf>,
