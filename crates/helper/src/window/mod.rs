@@ -795,6 +795,8 @@ pub fn run(dir: PathBuf, rt: Runtime) -> Result<()> {
         opts,
         Box::new(move |cc| {
             style(&cc.egui_ctx);
+            #[cfg(unix)]
+            close_on_signal(&handle, cc.egui_ctx.clone());
             Ok(Box::new(Leaving {
                 app: App {
                     st,
@@ -817,6 +819,33 @@ pub fn run(dir: PathBuf, rt: Runtime) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// SIGTERM, SIGHUP or SIGINT closes the window, as closing it by hand
+/// does: a game still running is waited for (and got the signal from
+/// `spawn_and_wait`). Needed because a tokio handler, once a game has
+/// registered one, stays for the life of the process: without this the
+/// window ignores SIGTERM after its first game (Steam's Exit Game, a
+/// session ending).
+#[cfg(unix)]
+fn close_on_signal(rt: &Handle, ctx: egui::Context) {
+    use tokio::signal::unix::{signal, SignalKind};
+    rt.spawn(async move {
+        let (Ok(mut term), Ok(mut hup), Ok(mut int)) = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::hangup()),
+            signal(SignalKind::interrupt()),
+        ) else {
+            return;
+        };
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = hup.recv() => {}
+            _ = int.recv() => {}
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        ctx.request_repaint();
+    });
 }
 
 /// Hands a running game back to `run` when the window goes.
