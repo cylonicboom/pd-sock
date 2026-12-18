@@ -32,10 +32,10 @@ pub struct RustlsHttpClient {
 }
 
 impl RustlsHttpClient {
-    /// Trusts the public roots plus whatever `FOJO_CA_BUNDLE` names.
+    /// Trusts the public roots plus whatever `SOCK_CA_BUNDLE` (or `FOJO_CA_BUNDLE`) names.
     pub fn new() -> Result<Self> {
         let builder = reqwest::Client::builder()
-            .user_agent(concat!("fojo-auth/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("sock-auth/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(20));
         let client = sockcore::http::with_env_ca_bundle(builder)?.build()?;
         Ok(Self { client })

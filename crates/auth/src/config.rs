@@ -3,7 +3,7 @@
 //! `AUTH_TICKET_TTL_SECS`, `AUTH_PASS_TTL_DAYS`, `AUTH_CLIENT_NAME`,
 //! `AUTH_PLC_URL`, `AUTH_TICKET_PREFIX`, `AUTH_PASS_PREFIX`,
 //! `AUTH_PASS_PROOF_TAG`). Extra trust
-//! roots come from `FOJO_CA_BUNDLE`, shared with every other service.
+//! roots come from `SOCK_CA_BUNDLE` (or `FOJO_CA_BUNDLE`), shared with every other service.
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;

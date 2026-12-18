@@ -163,6 +163,7 @@ impl Rig {
         }
         let child = cmd
             .env_remove("FOJO_CA_BUNDLE")
+            .env_remove("SOCK_CA_BUNDLE")
             .env_remove("FOJO_DATA_DIR")
             .env_remove("RUST_LOG")
             .stdin(Stdio::null())

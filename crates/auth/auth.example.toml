@@ -30,7 +30,7 @@ client_name = "Friends of Joanna"
 
 # The did:plc directory. Leave it unless this auth serves the LAN stack in
 # lan/, where it is https://plc.<domain>. Extra trust roots for that stack
-# come from FOJO_CA_BUNDLE, the same env every fojo service reads.
+# come from SOCK_CA_BUNDLE (or FOJO_CA_BUNDLE), the same env every service reads.
 plc_url = "https://plc.directory"
 
 # What this deployment writes on its tickets and passes. These are wire

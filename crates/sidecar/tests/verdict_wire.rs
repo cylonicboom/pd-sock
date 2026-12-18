@@ -159,6 +159,7 @@ impl Rig {
         let child = Command::new(env!("CARGO_BIN_EXE_sidecar"))
             .arg("run")
             .env_remove("FOJO_CA_BUNDLE")
+            .env_remove("SOCK_CA_BUNDLE")
             .env("SIDECAR_CONFIG", self.path("no-such.toml"))
             .env("SIDECAR_INSTANCE", "lan-team")
             .env("SIDECAR_SERVERS_URL", self.path("servers.json"))
