@@ -13,10 +13,12 @@
 //! Words are in `copy.rs`, all PLACEHOLDER. The look is egui's default:
 //! the visual design is Catherine's.
 
+mod browse;
 pub mod copy;
 mod home;
 mod pad;
 mod prefs;
+mod servers;
 mod settings;
 mod store_screens;
 
@@ -41,6 +43,9 @@ pub enum Screen {
     /// One stored build, by id.
     Build(String),
     CleanUp,
+    Servers,
+    /// One row of the server list, by its place in the list.
+    Server(usize),
 }
 
 /// What choosing a row does.
@@ -57,6 +62,9 @@ pub enum Action {
     Unpin(String),
     Check(String),
     CleanUp,
+    RefreshServers,
+    Join(usize),
+    Copy(String),
 }
 
 /// One row: what it says, whether it can be chosen, what choosing does.
@@ -122,6 +130,11 @@ pub struct State {
     // read from disk now and then, not every frame
     entries: Vec<Entry>,
     dev: Vec<DevTree>,
+    // the server list, while Servers is open
+    browser: Option<browse::Browser>,
+    list_from: Option<String>,
+    /// Text for the clipboard, taken by the window on its next frame.
+    clip: Option<String>,
     who: Option<String>,
     read_at: Option<Instant>,
 }
@@ -142,6 +155,9 @@ impl State {
             quit: false,
             entries: Vec::new(),
             dev: Vec::new(),
+            browser: None,
+            list_from: None,
+            clip: None,
             who: None,
             read_at: None,
         };
@@ -204,6 +220,8 @@ impl State {
             Screen::Builds => store_screens::list(self),
             Screen::Build(id) => store_screens::one(self, &id),
             Screen::CleanUp => store_screens::clean_up(self),
+            Screen::Servers => servers::list(self),
+            Screen::Server(i) => servers::one(self, i),
         }
     }
 
@@ -261,7 +279,22 @@ impl State {
 
     pub fn perform(&mut self, a: Action, rt: &Handle) {
         match a {
-            Action::Go(s) => self.stack.push((s, 0)),
+            Action::Go(s) => {
+                if s == Screen::Servers {
+                    self.open_servers(rt);
+                }
+                self.stack.push((s, 0));
+            }
+            Action::RefreshServers => self.open_servers(rt),
+            Action::Copy(text) => {
+                self.status = copy::copied(&text);
+                self.clip = Some(text);
+            }
+            Action::Join(i) => {
+                if let Err(e) = self.join(i, rt) {
+                    self.status = copy::failed(&format!("{e:#}"));
+                }
+            }
             Action::ToggleAdvanced => {
                 self.prefs.advanced = !self.prefs.advanced;
                 self.save_prefs();
@@ -312,6 +345,10 @@ impl State {
                 if self.stack.len() > 1 {
                     self.stack.pop();
                 }
+                // the list stops asking once nothing shows it
+                if !matches!(self.screen(), Screen::Servers | Screen::Server(_)) {
+                    self.browser = None;
+                }
             }
             Action::Quit => self.quit = true,
             Action::Play => {
@@ -338,25 +375,81 @@ impl State {
 
     /// Start the current build, as `builds run current` does.
     fn play(&mut self, rt: &Handle) -> Result<()> {
+        self.start_game("current", Vec::new(), rt, copy::playing)
+    }
+
+    /// Start a stored build's pd with extra arguments, as `builds run` does.
+    fn start_game(
+        &mut self,
+        which: &str,
+        extra: Vec<std::ffi::OsString>,
+        rt: &Handle,
+        say: impl FnOnce(&str) -> String,
+    ) -> Result<()> {
         if self.game.is_some() {
             return Err(anyhow!("a game is already running"));
         }
         let launch = self.builds.launch(
-            "current",
+            which,
             &fetch::this_platform(),
             &self.save_dir()?,
             self.prefs.modlist.as_deref(),
-            Vec::new(),
+            extra,
             false,
         )?;
-        let label = self.entries.iter().find(|e| e.id == launch.id).map_or_else(
-            || builds::short(&launch.id).to_string(),
-            |e| e.label.clone(),
-        );
+        let label = self.label_of(&launch.id);
         let task = rt.spawn(async move { buildrun::spawn_and_wait(&launch).await });
-        self.status = copy::playing(&label);
+        self.status = say(&label);
         self.game = Some(Game { label, task });
         Ok(())
+    }
+
+    /// Read the server list and start asking. The helper's own servers.json
+    /// (what `fojo-helper servers` writes), else the one in the save folder
+    /// (pd's default, Net.ServersFile = $S/servers.json).
+    fn open_servers(&mut self, rt: &Handle) {
+        self.browser = None;
+        self.list_from = None;
+        let mut paths = vec![self.store.servers_path()];
+        if let Ok(d) = self.save_dir() {
+            paths.push(d.join(crate::store::SERVERS_FILE));
+        }
+        for p in paths {
+            let Ok(body) = std::fs::read_to_string(&p) else {
+                continue;
+            };
+            match sockcore::servers::ServersFile::parse(&body) {
+                Ok(file) => {
+                    self.browser = Some(browse::Browser::start(rt, file));
+                    self.list_from = Some(p.display().to_string());
+                }
+                Err(e) => self.status = copy::failed(&format!("{}: {e:#}", p.display())),
+            }
+            return;
+        }
+    }
+
+    /// Join row i with the server's build, or the current one when the
+    /// server doesn't say. `current` doesn't move.
+    fn join(&mut self, i: usize, rt: &Handle) -> Result<()> {
+        let row = self
+            .browser
+            .as_ref()
+            .and_then(|b| b.rows.lock().ok()?.get(i).cloned())
+            .ok_or_else(|| anyhow!("that server is no longer listed"))?;
+        let which = match servers::join_with(self, &row) {
+            servers::JoinWith::Build(w) => w,
+            servers::JoinWith::No(why) => return Err(anyhow!("{why}")),
+        };
+        let mut extra: Vec<std::ffi::OsString> = vec!["--connect".into(), row.addr.clone().into()];
+        // pd reads pass.json beside the ticket it is pointed at
+        let ticket = self.store.ticket_path();
+        if ticket.exists() || self.store.pass_path().exists() {
+            extra.push("--ticket".into());
+            extra.push(ticket.into());
+        }
+        let name = row.name().to_string();
+        self.start_game(&which, extra, rt, |label| copy::joining(&name, label))
     }
 
     /// Once a frame: notice a game that ended, re-read now and then.
@@ -465,6 +558,9 @@ impl eframe::App for App {
         }
         if let Some(i) = chosen {
             self.st.choose(i, &self.rt);
+        }
+        if let Some(text) = self.st.clip.take() {
+            ctx.copy_text(text);
         }
         #[cfg(debug_assertions)]
         self.shot.capture(&ctx);
@@ -725,6 +821,124 @@ mod tests {
         st.perform(Action::Check(a.clone()), h);
         finish_job(&mut st, &rt);
         assert_eq!(st.status, copy::checked("a", 1));
+    }
+
+    /// A store build whose pd is a script that writes its arguments down.
+    #[cfg(unix)]
+    fn plant_runnable(dir: &std::path::Path, label: &str) -> String {
+        use crate::builds::dossier::{canonical, sha256_hex};
+        use std::os::unix::fs::PermissionsExt;
+        let here = fetch::this_platform();
+        let exe = format!("pd.{}", here.split('-').next().unwrap());
+        let script = b"#!/bin/sh\necho \"$@\" > args.txt\n";
+        let raw = canonical(&serde_json::json!({
+            "format": "fojo-dossier/1", "label": label, "commit": "c", "platform": here,
+            "files": [{"path": exe, "size": script.len(), "sha256": sha256_hex(script)}],
+        }))
+        .unwrap();
+        let id = sha256_hex(&raw);
+        let b = dir.join("builds").join(&id);
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("manifest.json"), raw).unwrap();
+        std::fs::write(b.join(&exe), script).unwrap();
+        std::fs::set_permissions(b.join(&exe), std::fs::Permissions::from_mode(0o755)).unwrap();
+        id
+    }
+
+    /// Servers open on a list of one, answered as `reply` says.
+    fn one_server(st: &mut State, rt: &Runtime, reply: browse::Reply) {
+        std::fs::write(
+            st.store.servers_path(),
+            r#"{"version":1,"servers":[{"name":"s","host":"127.0.0.1","port":9}]}"#,
+        )
+        .unwrap();
+        // every action reads the sign-in from disk again: keep the test's
+        let who = st.who.clone();
+        st.perform(Action::Go(Screen::Servers), rt.handle());
+        st.who = who;
+        let rows = st.browser.as_ref().unwrap().rows.clone();
+        let mut r = rows.lock().unwrap();
+        r[0].live = browse::Liveness::Up;
+        r[0].reply = Some(reply);
+    }
+
+    fn reply(flags: u8, build: Option<[u8; 32]>) -> browse::Reply {
+        let a = browse::tests::answer("s", flags, &browse::tests::block(build, "v", 1));
+        browse::read_reply(&a).unwrap()
+    }
+
+    fn join_state(st: &State) -> Result<String, &'static str> {
+        let row = st.browser.as_ref().unwrap().rows.lock().unwrap()[0].clone();
+        match servers::join_with(st, &row) {
+            servers::JoinWith::Build(w) => Ok(w),
+            servers::JoinWith::No(why) => Err(why),
+        }
+    }
+
+    fn id_bytes(id: &str) -> [u8; 32] {
+        let mut b = [0u8; 32];
+        for (i, x) in b.iter_mut().enumerate() {
+            *x = u8::from_str_radix(&id[i * 2..i * 2 + 2], 16).unwrap();
+        }
+        b
+    }
+
+    #[test]
+    fn join_rules() {
+        let rt = Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (mine, other) = (plant(dir.path(), "mine"), plant(dir.path(), "other"));
+        let mut st = State::new(dir.path().to_path_buf());
+        st.perform(Action::MakeCurrent(mine.clone()), rt.handle());
+        // the block's sign-in flag is set: not signed in, so no join
+        one_server(&mut st, &rt, reply(0, Some(id_bytes(&other))));
+        assert_eq!(join_state(&st), Err(copy::SIGN_IN_FIRST));
+        st.who = Some("me".into());
+        // the server's own build, from the store; not current
+        assert_eq!(join_state(&st), Ok(other.clone()));
+        one_server(&mut st, &rt, reply(0, Some([0x42; 32])));
+        assert_eq!(join_state(&st), Err(copy::NEEDS_BUILD));
+        one_server(&mut st, &rt, reply(0, None));
+        assert_eq!(join_state(&st), Ok("current".into()));
+        one_server(&mut st, &rt, reply(browse::QF_PASSWORD, None));
+        assert_eq!(join_state(&st), Err(copy::NEEDS_PASSWORD));
+        // leaving Servers stops the asking
+        while st.stack.len() > 1 {
+            assert!(st.browser.is_some());
+            st.perform(Action::Back, rt.handle());
+        }
+        assert!(st.browser.is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn join_runs_the_servers_build_and_leaves_current() {
+        let rt = Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let saves = dir.path().join("saves");
+        let (mine, theirs) = (
+            plant_runnable(dir.path(), "mine"),
+            plant_runnable(dir.path(), "theirs"),
+        );
+        std::fs::write(
+            dir.path().join(prefs::PREFS_FILE),
+            serde_json::json!({ "savedir": saves }).to_string(),
+        )
+        .unwrap();
+        let mut st = State::new(dir.path().to_path_buf());
+        st.perform(Action::MakeCurrent(mine.clone()), rt.handle());
+        st.who = Some("me".into());
+        one_server(&mut st, &rt, reply(0, Some(id_bytes(&theirs))));
+        st.perform(Action::Join(0), rt.handle());
+        assert_eq!(st.status, copy::joining("s", "theirs"));
+        while st.playing().is_some() {
+            std::thread::sleep(Duration::from_millis(5));
+            st.tick(rt.handle());
+        }
+        assert_eq!(st.status, copy::game_ended(0));
+        let args = std::fs::read_to_string(saves.join("args.txt")).unwrap();
+        assert!(args.contains("--connect 127.0.0.1:9"), "{args}");
+        assert_eq!(st.current().unwrap().id, mine);
     }
 
     #[test]

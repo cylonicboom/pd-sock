@@ -63,6 +63,72 @@ pub fn removed(n: usize) -> String {
     format!("PLACEHOLDER removed {n} builds")
 }
 
+// servers
+pub const SERVERS_TITLE: &str = "PLACEHOLDER Servers";
+pub const NO_LIST: &str = "PLACEHOLDER no server list yet: fojo-helper servers --url <address>";
+pub const REFRESH: &str = "PLACEHOLDER Ask again";
+pub const ASKING: &str = "PLACEHOLDER asking…";
+pub const SILENT: &str = "PLACEHOLDER not answering";
+pub const IN_LOBBY: &str = "PLACEHOLDER in the lobby";
+pub const IN_MATCH: &str = "PLACEHOLDER in a match";
+pub const IN_MISSION: &str = "PLACEHOLDER in a mission";
+pub const TEAM: &str = "PLACEHOLDER Team Missions";
+pub const COMBAT: &str = "PLACEHOLDER Combat Simulator";
+pub const JOIN: &str = "PLACEHOLDER Join";
+pub const DEDICATED: &str = "PLACEHOLDER dedicated";
+pub const PASSWORD: &str = "PLACEHOLDER password";
+pub const COPY_ADDRESS: &str = "PLACEHOLDER Copy address";
+pub const READY: &str = "PLACEHOLDER Ready";
+pub const NEEDS_BUILD: &str = "PLACEHOLDER Needs build: getting builds isn't built yet";
+pub const UNPUBLISHED_SERVER: &str = "PLACEHOLDER Unpublished build: joins with your current build";
+pub const NEEDS_PASSWORD: &str = "PLACEHOLDER Needs a password: typing one isn't built yet";
+pub const SIGN_IN_FIRST: &str = "PLACEHOLDER Needs sign-in: sign in first";
+pub const NO_CURRENT_TO_JOIN: &str = "PLACEHOLDER Needs a current build to join with";
+pub const ALREADY_PLAYING: &str = "PLACEHOLDER a game is already running";
+pub const DIFFICULTY: [&str; 4] = [
+    "PLACEHOLDER Agent",
+    "PLACEHOLDER Special Agent",
+    "PLACEHOLDER Perfect Agent",
+    "PLACEHOLDER Perfect Dark",
+];
+pub const CHANNEL: [&str; 3] = [
+    "PLACEHOLDER unpublished",
+    "PLACEHOLDER stable",
+    "PLACEHOLDER test",
+];
+
+pub fn seats(taken: usize, of: usize, buddies: usize) -> String {
+    if buddies > 0 {
+        format!("{taken}/{of} +{buddies} PLACEHOLDER buddy")
+    } else {
+        format!("{taken}/{of}")
+    }
+}
+pub fn ping(ms: u32) -> String {
+    format!("{ms} ms")
+}
+pub fn server_build(label: &str, channel: &str) -> String {
+    format!("PLACEHOLDER build: {label} · {channel}")
+}
+pub fn server_mods(mods: &str) -> String {
+    format!("PLACEHOLDER mods: {mods}")
+}
+pub fn protocol(p: u32) -> String {
+    format!("PLACEHOLDER protocol {p}")
+}
+pub fn address(a: &str) -> String {
+    format!("PLACEHOLDER address: {a}")
+}
+pub fn copied(a: &str) -> String {
+    format!("PLACEHOLDER copied {a}")
+}
+pub fn joining(name: &str, label: &str) -> String {
+    format!("PLACEHOLDER joining {name} with {label}")
+}
+pub fn list_from(path: &str) -> String {
+    format!("PLACEHOLDER list: {path}")
+}
+
 // settings
 pub const SETTINGS_TITLE: &str = "PLACEHOLDER Settings";
 pub const SAVE_FOLDER: &str = "PLACEHOLDER Open the save folder";

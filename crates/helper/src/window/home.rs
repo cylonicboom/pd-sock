@@ -24,7 +24,7 @@ pub fn view(st: &State) -> View {
         .enabled(st.current().is_some() && st.playing().is_none());
     let mut items = vec![
         play,
-        Item::new(copy::SERVERS, Action::Back).not_built(),
+        Item::new(copy::SERVERS, Action::Go(Screen::Servers)),
         Item::new(copy::HOST, Action::Back).not_built(),
         // picked before pd boots (ruled Dec 17); player modlists don't exist yet
         Item::new(copy::MODSET, Action::Back).not_built(),
