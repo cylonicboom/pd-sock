@@ -8,10 +8,6 @@ on:
         description: "also build release binaries and upload them as artifacts"
         type: boolean
         default: false
-      e2e:
-        description: "also run e2e/run.sh on a self-hosted runner labelled fojo-rom (it needs the game and a ROM)"
-        type: boolean
-        default: false
 
 jobs:
   check:
@@ -39,49 +35,16 @@ jobs:
         with:
           name: fojo-sock-${{ matrix.os }}
           path: |
-            target/release/sidecar*
             target/release/auth*
-            target/release/fojo-helper*
             !target/release/*.d
 
-  # the LAN stack end to end with no ROM: the box from lan/compose.yaml, a
-  # real sign-in, the ticket, the sidecar image. linux only: it wants docker.
+  # the LAN stack on its own: the box from lan/compose.yaml comes up and
+  # lan/check.sh passes. linux only: it wants docker. a whole sign-in is
+  # fojo-seam's `signin` job, which brings this box up and uses fojo-helper.
   # not run on a runner yet; lan/README.md says where it has run.
   lan:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      # playwright is not a dependency of lan/; it lives outside the checkout
-      - name: playwright and its chromium
-        run: |
-          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright
-          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
-          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
-      # the browser resolves names like a browser; ci.sh will not write this itself
-      - name: the hosts line
-        run: echo "127.0.0.1 pds.fojo.lan plc.fojo.lan auth.fojo.lan ops.fojo.lan joanna.fojo.lan velvet.fojo.lan mikado.fojo.lan poplin.fojo.lan calico.fojo.lan willow.fojo.lan" | sudo tee -a /etc/hosts
       - run: PODMAN=docker lan/ci.sh
-
-  # a real pd, the sidecar and signed tickets together. it needs a ROM, so it
-  # runs only when asked for, and only on a runner of yours that has one:
-  # label it fojo-rom and give the repo two variables, E2E_PD_BIN (a pd build
-  # of this protocol) and E2E_PD_BASEDIR (its basedir data/). anywhere else,
-  # run e2e/run.sh by hand with PD_BIN and PD_BASEDIR set.
-  e2e:
-    if: ${{ inputs.e2e }}
-    runs-on: [self-hosted, fojo-rom]
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - run: cargo build --release -p sidecar && cargo build --release -p sockcore --example e2e_tickets
-      - run: e2e/run.sh
-        env:
-          PD_BIN: ${{ vars.E2E_PD_BIN }}
-          PD_BASEDIR: ${{ vars.E2E_PD_BASEDIR }}
-          E2E_REQUIRE_CAPTAIN: 1

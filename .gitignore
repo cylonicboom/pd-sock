@@ -3,12 +3,12 @@
 *.local.toml
 *.pem
 *.key
-ticket.json
-api.json
-/deploy/secrets/
 .DS_Store
 _inbox/
-# a checkout's own settings (lan/environment.sample) and push targets
+# a checkout's own settings (lan/environment.sample)
 /lan/environment
-/deploy/push.*.conf
 /lan/servers.seed.local.json
+# these moved to fojo-seam with deploy/. still ignored here so what an older
+# checkout has left in deploy/ can't be committed by accident
+/deploy/secrets/
+/deploy/push.*.conf

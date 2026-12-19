@@ -1,5 +1,5 @@
-# image builds (deploy/Dockerfile.sidecar, deploy/Dockerfile.auth) use the
-# repo root as context; none of this belongs in it.
+# the auth image (deploy/Dockerfile.auth) uses the repo root as its
+# context; none of this belongs in it.
 /target
 /_inbox
 /.git
