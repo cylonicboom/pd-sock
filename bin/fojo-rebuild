@@ -1,7 +1,0 @@
-#!/bin/sh
-# fojo-rebuild - rebuild the pd and sidecar images and restart the lobbies on
-# them. run it after fojo-net or the sidecar changed on the box: lobby.sh only
-# builds pd when there is no image, so an old one keeps serving its old protocol.
-. "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/fojo-env.sh"
-cd "$FOJO_LAN" || exit 1
-./lobby.sh rebuild && { keep_logs; ./lobby.sh down; } && ./lobby.sh up cs

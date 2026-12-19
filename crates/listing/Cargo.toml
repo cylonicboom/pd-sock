@@ -3,6 +3,7 @@ name = "listing"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "the server list as data: the row shape, when a row counts as up, and the filters. no network, no clock, no files, so it builds for a browser too"
 
 # keep this list short. anything here has to build for wasm32-unknown-unknown

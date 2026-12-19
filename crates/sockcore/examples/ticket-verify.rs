@@ -1,5 +1,6 @@
 //! does this ticket verify against this key? the check the sidecar makes on
-//! a join, as a command, so a script can make it too (lan/ci.sh does).
+//! a join, as a command, so a script can make it too (fojo-seam's
+//! deploy/ci.sh does).
 //!
 //!   curl --cacert lan/certs/rootCA.pem https://auth.fojo.lan/pubkey > auth.pub
 //!   cargo run -q -p sockcore --example ticket-verify -- auth.pub "$(fojo-helper ticket)"

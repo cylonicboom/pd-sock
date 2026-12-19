@@ -3,6 +3,7 @@ name = "auth"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "the one fojo service that talks to identity: runs the atproto OAuth dance and issues signed sign-in tickets"
 
 [dependencies]
