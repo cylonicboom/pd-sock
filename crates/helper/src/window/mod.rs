@@ -10,7 +10,7 @@
 //! The helper stays the parent of any pd it starts (`builds run`), and when
 //! the window closes while a game runs, the helper waits for the game.
 //!
-//! Words are in `copy.rs`, all PLACEHOLDER. The look is egui's default:
+//! Words are in `copy.rs`, all first drafts. The look is egui's default:
 //! the visual design is Catherine's.
 
 mod browse;
