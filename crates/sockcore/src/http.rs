@@ -1,7 +1,8 @@
 //! The one HTTP knob every service shares: extra trust roots, for a LAN
 //! stack signed by a private CA (`lan/` in this repo, mkcert).
 //!
-//! `SOCK_CA_BUNDLE=<pem>` is read by auth, sidecar and the helper alike;
+//! `SOCK_CA_BUNDLE=<pem>` is read by auth, and by fojo-seam's sidecar and
+//! helper alike;
 //! `FOJO_CA_BUNDLE`, its first name, still works when the new one is unset.
 //! Unset, the services trust exactly what they trust today (webpki roots)
 //! and nothing here runs. It is additive: the public roots stay.

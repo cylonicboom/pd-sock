@@ -5,7 +5,7 @@
 # a box is a network namespace: `front` owns it, `stack` and `auth` join it,
 # so "localhost:2583" in the Caddyfile means what it means on salmacis. the
 # box sits on the `fojo-lan` network under every name it answers to; other
-# boxes (a lobby from deploy/compose.yaml, a bot) join that network and
+# boxes (a lobby from fojo-seam's deploy/compose.yaml, a bot) join that network and
 # find it by name. the Mac is the player's machine and comes in through the
 # published :443.
 #

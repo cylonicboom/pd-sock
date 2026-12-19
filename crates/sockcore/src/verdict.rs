@@ -6,7 +6,7 @@
 //! list and, for a pass, the challenge this server gave that player.
 //!
 //! How the string reaches the checker and how the answer gets back is the
-//! game's business. pd's is `pdseam::verdict`: join events on the
+//! game's business. pd's is fojo-seam's `pdseam::verdict`: join events on the
 //! intercom, answered with a console line.
 
 use chrono::{DateTime, Utc};

@@ -61,8 +61,8 @@ and skip the per-handle lines.)
 2. trust the CA: copy `$(mkcert -CAROOT)/rootCA.pem` over. for browsers
    and system tools, `mkcert -install` there with the file in its CAROOT,
    or import it by hand. the fojo services don't need the system store:
-3. `FOJO_CA_BUNDLE=/path/to/rootCA.pem` in the environment of `auth`,
-   `sidecar` and `fojo-helper`. it is additive (public roots stay) and
+3. `FOJO_CA_BUNDLE=/path/to/rootCA.pem` in the environment of `auth`, and
+   of fojo-seam's `sidecar` and `fojo-helper`. it is additive (public roots stay) and
    does nothing when unset.
 4. node processes that talk to the stack (a bot on the firehose, say):
    `NODE_EXTRA_CA_CERTS=/path/to/rootCA.pem`.
@@ -110,6 +110,7 @@ the warning on `auth.` and `pds.`). then
 
 ```
 curl --cacert certs/rootCA.pem https://pds.fojo.lan/xrpc/_health
+# a sign-in, with the client there is: fojo-helper, from fojo-seam's checkout
 FOJO_CA_BUNDLE=$PWD/certs/rootCA.pem \
 cargo run -p helper -- login --auth https://auth.fojo.lan --handle joanna.fojo.lan
 ```
@@ -118,16 +119,17 @@ cargo run -p helper -- login --auth https://auth.fojo.lan --handle joanna.fojo.l
 :443 and a second container on `fojo-lan`, and needs neither the hosts
 line nor a trusted CA. run it first; it prints one line per check.
 
-`./ci.sh` is the whole of it with nobody watching, and with no ROM: it
-brings the box up, runs `check.sh`, signs joanna in with the real helper
-and `tools/oauth-drive.cjs`, checks the saved ticket against
-`https://auth.fojo.lan/pubkey` (the `ticket-verify` example in `sockcore`,
-the same `Ticket::verify` the sidecar calls), runs the sidecar image's
-`check` against the published directory from a second box on `fojo-lan`,
-and takes the box down. it does need the hosts line, because the browser
-is a real one; it prints the line and stops when it is missing. a box that
-was already up is used and left up. `PODMAN=docker ./ci.sh` is what the
-`lan` job in `.github/workflows/ci.yml` runs (by hand, like the rest).
+`./ci.sh` is that with nobody watching: it brings the box up, runs
+`check.sh` and takes the box down. a box that was already up is used and
+left up. `PODMAN=docker ./ci.sh` is what the `lan` job in
+`.github/workflows/ci.yml` runs (by hand, like the rest).
+
+the whole sign-in with nobody watching is fojo-seam's `deploy/ci.sh`,
+because the client is its `fojo-helper`: it brings this box up, signs
+joanna in with the real helper and `tools/oauth-drive.cjs`, and checks the
+saved ticket against `https://auth.fojo.lan/pubkey` with the
+`ticket-verify` example in `sockcore`. that one does need the hosts line,
+because the browser is a real one.
 
 seeded accounts and their DIDs: `podman exec fojo-lan-stack cat /data/accounts.json`.
 `podman compose down` keeps the volumes; `down -v` forgets every account.
@@ -196,8 +198,9 @@ LAN_DOMAIN=lan.example.org LEGO_EMAIL=you@example.org \
   PORKBUN_API_KEY=... PORKBUN_SECRET_API_KEY=... LEGO_STAGING=1 ./realcert.sh   # dry run
 # the same without LEGO_STAGING=1: the real one, into certs/
 LAN_DOMAIN=lan.example.org podman compose -p fojo-real up -d --build
-LAN_DOMAIN=lan.example.org ./lobby.sh up
 ```
+
+(a lobby on it is fojo-seam's: `LAN_DOMAIN=lan.example.org deploy/lobby.sh up` there.)
 
 - `-p fojo-real` gives the box its own volumes: a PDS's accounts belong to
   the hostname they were made under, so the fojo.lan ones cannot move.
@@ -218,7 +221,7 @@ written 2026-12-02 and **not run**: it needs a domain, its DNS keys and a
 tailnet, none of which a session has. `stack.mjs`'s renaming was checked by
 hand; the lego call is v4's documented one, pinned.
 
-## the directory, and a lobby on the LAN
+## the directory
 
 `stack.mjs` writes `servers.json` from `servers.seed.json` on every boot:
 a standing entry that is a seeded handle becomes `account:<its did>`, so
@@ -227,23 +230,9 @@ nobody types a DID. caddy serves it at
 `baeddel.institute/fojo/servers.json`. one server is listed, `lan-team`,
 with joanna as its standing captain.
 
-`lobby.sh up` starts that server: the Team Missions lobby from
-`deploy/compose.yaml` with `deploy/compose.lan.yaml` over it, which puts pd
-and its sidecar on `fojo-lan` as `lobby.fojo.lan`, points the sidecar at
-the LAN's directory and CA, and turns `--verify required` on. it pins
-`auth`'s key into `deploy/secrets/auth.pub` first, and builds the pd image
-from `$FOJO_NET` (default `../fojo-net`) if there is none. the ROM stays in
-`$FOJO_NET/basedir/data`, mounted read-only.
-
-```
-./lobby.sh up
-./lobby.sh logs                      # the sidecar; verdicts land here
-# a client, from the fojo-net checkout, with a fresh ticket (they last 10 minutes):
-pd --connect 127.0.0.1:27100 --ticket "$(cargo run -q -p helper -- ticket --path)"
-# or sign in once and let the pass carry it for a month: point pd at the
-# helper's folder (pd.ini [Net] TicketFile=<helper dir>/ticket.json; it
-# finds pass.json beside it) and join with no --ticket at all
-```
+the server itself is not here. fojo-seam's `deploy/lobby.sh up` starts it
+on the `fojo-lan` network as `lobby.fojo.lan` and points it at this
+directory and this CA: see `deploy/README.md` there.
 
 ## discovery: the server records and the bot
 
@@ -278,7 +267,8 @@ and writes what it found two ways:
 
 - `https://auth.fojo.lan/fojo/discovered.json`: servers.json's shape, the
   two records joined on their key, plus `game`, `client`, `did`, `uri` and
-  `seen_at` per entry, so `fojo-helper servers --url` reads it as is.
+  `seen_at` per entry, so fojo-seam's `fojo-helper servers --url` reads it
+  as is.
 - an `app.bsky.graph.list` named "fojo servers" in `ops`' repo, one item
   per account with at least one server.
 
@@ -289,7 +279,8 @@ pulling one, `podman restart fojo-lan-stack fojo-lan-discovery`.
 ```
 podman logs -f fojo-lan-discovery
 curl --cacert certs/rootCA.pem https://auth.fojo.lan/fojo/discovered.json
-FOJO_CA_BUNDLE=$PWD/certs/rootCA.pem cargo run -p helper -- servers \
+# from fojo-seam's checkout, with this folder's CA:
+FOJO_CA_BUNDLE=<here>/certs/rootCA.pem cargo run -p helper -- servers \
   --url https://auth.fojo.lan/fojo/discovered.json
 ```
 
@@ -309,8 +300,8 @@ two things the identity library does that matter here:
   `DISCOVERY_PRIVATE_NET=1` it is off, so the bot follows `LAN_HTTPS_PORT`
   here, but a public bot can only reach PDSes on 443.
 
-servers.json stays: the sidecars still poll it for their standing lists,
-and lobby.sh's directory is unchanged. on salmacis, relay + jetstream
+servers.json stays: fojo-seam's sidecars still poll it for their standing
+lists, and its lobby.sh's directory is unchanged. on salmacis, relay + jetstream
 (relay on sqlite) replace the PDS firehose as the bot's input; nothing
 else in it changes.
 
@@ -357,7 +348,8 @@ the dedicated box has), rootful and rootless, and under docker 29 compose.
   key a second box fetches from `https://auth.fojo.lan/pubkey`; one flipped
   payload character, a different key, and a clock an hour on are each
   refused.
-- `deploy/Dockerfile.auth` and `deploy/Dockerfile.sidecar` build under
+- `deploy/Dockerfile.auth` and `deploy/Dockerfile.sidecar` (fojo-seam's
+  now) build under
   podman, and `.containerignore` keeps `target/` and `_inbox/` out of the
   context.
 - rootless (a plain user, same podman pair), both routes: on
@@ -378,36 +370,9 @@ in as joanna through `fojo-helper login` and a browser (Waterfox, both
 certificate warnings clicked through) and landed on the helper's "Signed
 in" page.
 
-the directory and the sidecar half of the lobby (sandbox, rootless
-podman): check.sh's `the directory lists lan-team` ok; the sidecar image on
-`fojo-lan` with compose.lan.yaml's environment fetched the directory over
-the LAN CA, found `lan-team`, loaded the pinned key and wrote
-`standing.list` with joanna's `account:did:plc:…`.
-
-the lobby with a pd in it, on the Mac (arm64, rootless podman): `lobby.sh
-up` built the pd image and started the pair; a native client joined
-`127.0.0.1:27100` with joanna's ticket, the mod handshake matched (nine
-mods), the sidecar logged `verdict: Accept { did: "did:plc:…" } joinid=1`
-with the DID from her ticket, and a Team Missions round was played through
-and back to the lobby.
-
-the verdicts, each way (2026-12-01, a linux arm64 pd built from fojo-net
-`62b8f8ab2` as `--dedicated --verify required`, the real sidecar, headless
-clients, all on loopback; tickets signed by a scratch key with the same
-`sockcore` code `auth` uses, not by `auth`):
-
-- no ticket: `Deny { reason: "no ticket" }`; the client logs `the server
-  declined the join: no ticket` and disconnects.
-- a ticket that expired two hours ago: `Deny { reason: "ticket expired" }`.
-- a ticket signed by a key the server does not pin: `Deny { reason: "bad
-  signature" }`.
-- a good ticket for an account not on the standing list: accepted, and no
-  captain line.
-- a good ticket for the standing account: accepted, and pd's diary says
-  `CAPTAIN standing Player 1 id=1 account:did:plc:…`.
-
-`ci.sh` (2026-12-01, the sandbox again, x86_64, docker 29 compose, root):
-from no containers and fresh volumes, every line ok through the sign-in and
+`ci.sh` as it was then, with the sign-in and the sidecar image in it (those
+steps are fojo-seam's `deploy/ci.sh` now; 2026-12-01, the sandbox again,
+x86_64, docker 29 compose, root): from no containers and fresh volumes, every line ok through the sign-in and
 the ticket (first boot, `up after 110s`); from no build cache, every line
 ok and exit 0, the sidecar image built there and its `check` reading
 `lan-team` and joanna's `account:did:plc:…` off the directory. without the
@@ -420,16 +385,9 @@ base images coming from a mirror (docker hub was rate-limiting). the
 `.containerignore`, and sent 3.6 GB of `target/` as context without it
 (2.5 MB with).
 
-the sidecar's verdicts without pd (`crates/sidecar/tests/verdict_wire.rs`,
-same day, linux x86_64): the built binary against a stub that plays pd's
-side of the intercom gives the same four lines the real pd got above, finds
-a pd that starts late or restarts on a new port and token, and with
-`verify = off` never subscribes.
-
 not verified: `ci.sh` on a github runner, under podman, on a Mac, or with
-`LAN_HTTPS_PORT`; `verdict_wire.rs` on macOS or windows; a standing captain
-using the rights in play (set stage, kick);
-`up.sh` with `LAN_HTTPS_PORT`; two physical boxes (every
+`LAN_HTTPS_PORT`, and not at all since it was cut down to the box and
+`check.sh`; `up.sh` with `LAN_HTTPS_PORT`; two physical boxes (every
 test above ran on one host);
 salmacis itself; `/.well-known/did.json` for the PDS's own `did:web` is
 not served by `@atproto/pds` 0.4.x — nothing in our flow needs it.

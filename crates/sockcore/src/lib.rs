@@ -5,7 +5,7 @@
 //! files on disk and whatever local channel it offers. The services fill
 //! that seam. Nothing in here needs the game to understand a DID, a
 //! handle, an HTTP URL or a ticket, and nothing in here speaks to one:
-//! pd's side lives in the `pdseam` crate.
+//! pd's side lives in the `pdseam` crate, in fojo-seam.
 //!
 //! - [`principal`]: the `account:` / `pk:` / `uuid:` strings a game compares.
 //! - [`servers`]: `servers.json`, the directory file the operator publishes.
