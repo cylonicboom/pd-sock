@@ -9,8 +9,10 @@
 //!
 //! - [`principal`]: the `account:` / `pk:` / `uuid:` strings a game compares.
 //! - [`servers`]: `servers.json`, the directory file the operator publishes.
-//!   (both live in the `listing` crate, which builds for a browser too, and
-//!   are re-exported here so nothing that used them has to change.)
+//! - [`rows`]: entries turned into what a browser draws: liveness, stale,
+//!   who signed the build, and the filters.
+//!   (all three live in the `listing` crate, which builds for a browser
+//!   too, and are re-exported here so nothing that used them has to change.)
 //! - [`standing`]: a file of principals the services keep for the game.
 //! - [`ticket`]: the signed sign-in ticket `auth` issues and servers check.
 //! - [`pass`]: the long-lived sign-in, bound to a key on the player's machine.
@@ -27,4 +29,4 @@ pub mod wire;
 
 pub use wire::Wire;
 
-pub use listing::{principal, servers, NET_DEFAULT_PORT};
+pub use listing::{principal, rows, servers, NET_DEFAULT_PORT};
