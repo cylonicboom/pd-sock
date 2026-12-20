@@ -21,7 +21,7 @@
 //               directory written from it lands in $LAN_DATA/public/fojo/
 //   LAN_SEED    path to seed.json, default ./seed.json; accounts created
 //               if missing; the result is written to $LAN_DATA/accounts.json
-//   LAN_OPERATOR  the seeded account whose repo holds the server records,
+//   LAN_OPERATOR  the seeded account whose repo holds the captains records,
 //               default ops.fojo.lan
 //   FOJO_NSID   the records' namespace, default institute.baeddel.net
 import fs from 'node:fs'
@@ -171,20 +171,24 @@ if (fs.existsSync(serversSeed)) {
   fs.renameSync(tmp, path.join(out, 'servers.json'))
   console.log(`servers: ${dir.servers?.length ?? 0} in ${path.join(out, 'servers.json')}`)
 }
-// ---- the registration records ----------------------------------------
-// each server in the directory is also two records in the operator's repo,
-// both keyed by the server's name (lexicons/institute/baeddel/net/):
-// <nsid>.server, the open base any port writes (host, port, game, client,
-// proto), and <nsid>.captains, its standing list. a seed entry with no
-// game / client is fojo's own: pd / fojo. that is what a server writes
-// for itself and what the
-// discovery bot (discovery.mjs) finds on the firehose. on the LAN the
-// operator is `ops` and the records are written here, so nobody types one;
-// a record whose server left servers.seed.json is deleted. servers.json
-// above stays: the sidecars still poll it for their standing lists.
+// ---- the captains records ----------------------------------------------
+// the seed is for standing (ruled 2026-12-20). each server it names gets
+// one record in the operator's repo, keyed by the server's name
+// (lexicons/institute/baeddel/net/): <nsid>.captains, its standing list;
+// one whose server left servers.seed.json is deleted. servers.json above
+// stays: the sidecars still poll it for their standing lists.
 //
-// the NSID is institute.baeddel.net.server (ruled 2026-12-03); FOJO_NSID
-// overrides the namespace for a test.
+// what lists a server is its <nsid>.server record, and that is the
+// server's own to write: its sidecar puts it, and <nsid>.build beside it,
+// under the same name (fojo-seam, crates/sidecar/src/record.rs), and the
+// discovery bot (discovery.mjs) finds it there. nothing here writes either
+// one any more, and nothing here deletes one: a lobby with no seed entry
+// stays listed across a boot of this stack. the bot joins a captains
+// record to a server record in the same repo under the same name, so a
+// lobby that wants its standing shown writes as this operator.
+//
+// the namespace is institute.baeddel.net (ruled 2026-12-03); FOJO_NSID
+// overrides it for a test.
 // LAN_OPERATOR names the account that holds the records, default ops.fojo.lan.
 // ---- the relay ---------------------------------------------------------
 // a PDS tells the relays it knows of that it is up (com.atproto.sync.
@@ -225,10 +229,7 @@ if (relay) {
 }
 
 const NS = env('FOJO_NSID', 'institute.baeddel.net')
-const NSID = NS + '.server'
 const CAPTAINS = NS + '.captains'
-// written by each lobby's sidecar, not here; only cleared here
-const BUILD = NS + '.build'
 const operator = here(env('LAN_OPERATOR', 'ops.fojo.lan'))
 const local = `http://localhost:${pdsPort}`
 const call = async (method, { params, body, token } = {}) => {
@@ -256,23 +257,15 @@ if (dir && accounts[operator]) {
       })
     for (const srv of dir.servers ?? []) {
       names.add(srv.name)
-      await put(NSID, srv.name, {
-        name: srv.name,
-        host: srv.host,
-        port: srv.port,
-        game: srv.game ?? 'pd',
-        client: srv.client ?? 'fojo',
-        proto: srv.proto,
-      })
       await put(CAPTAINS, srv.name, {
         standing: srv.standing ?? [],
         ...(srv.captain ? { captain: srv.captain } : {}),
         ...(srv.captain_name ? { captain_name: srv.captain_name } : {}),
       })
     }
-    // a server that left the seed takes its records with it, the build
-    // record its sidecar wrote included
-    for (const collection of [NSID, CAPTAINS, BUILD]) {
+    // a server that left the seed takes its captains record with it. its
+    // server and build records are its own and are left alone
+    for (const collection of [CAPTAINS]) {
       let cursor
       do {
         const page = await call('com.atproto.repo.listRecords', { params: { repo: s.did, collection, limit: 100, cursor } })
@@ -285,12 +278,12 @@ if (dir && accounts[operator]) {
         cursor = page.records?.length ? page.cursor : undefined
       } while (cursor)
     }
-    console.log(`records: ${names.size} server(s) in ${operator}'s repo (${NSID} + ${CAPTAINS})`)
+    console.log(`records: standing for ${names.size} server(s) in ${operator}'s repo (${CAPTAINS})`)
   } catch (e) {
     console.error(`records: ${e.message}`)
   }
 } else if (dir) {
-  console.error(`records: no seeded account ${operator}, no server records written`)
+  console.error(`records: no seeded account ${operator}, no captains records written`)
 }
 console.log('ready.')
 

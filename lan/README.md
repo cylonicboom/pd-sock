@@ -227,8 +227,8 @@ hand; the lego call is v4's documented one, pinned.
 a standing entry that is a seeded handle becomes `account:<its did>`, so
 nobody types a DID. caddy serves it at
 `https://auth.fojo.lan/fojo/servers.json`, the LAN's stand-in for
-`baeddel.institute/fojo/servers.json`. one server is listed, `lan-team`,
-with joanna as its standing captain.
+`baeddel.institute/fojo/servers.json`. it is where each lobby's sidecar
+reads its standing captains: `lan-team` has joanna.
 
 the server itself is not here. fojo-seam's `deploy/lobby.sh up` starts it
 on the `fojo-lan` network as `lobby.fojo.lan` and points it at this
@@ -236,21 +236,33 @@ directory and this CA: see `deploy/README.md` there.
 
 ## discovery: the server records and the bot
 
-every server in `servers.seed.json` is also written, on every boot, as two
-records in `ops`' repo, both keyed by the server's name
+a server is listed by records in a repo, keyed by the server's name
 (`lexicons/institute/baeddel/net/`, NSIDs ruled 2026-12-03):
 
 - `institute.baeddel.net.server`, the open base any port writes: host,
   port, `game` (`pd`, `ge`), `client` (`fojo`, `pd-port`, `pdz`, `midas`),
   `proto` (comparable only within one client). a base record without game
-  and client is not listed. a seed entry that names neither is fojo's own:
-  `pd` / `fojo`.
+  and client is not listed.
 - `institute.baeddel.net.captains`, optional: the standing list, the
   current captain. any port may write it; the schema stays Catherine's.
+- `institute.baeddel.net.build`, optional, fojo's for now: which build.
 
-a server that left the seed takes both records with it. this is what a
-server will write for itself; here `stack.mjs` does it so nobody types
-one. once servers outside this stack publish, renaming either strands
+a server writes its own server record, and its build record beside it: a
+fojo lobby's sidecar does, once it has an account to write with
+(fojo-seam's `deploy/README.md`, "a lobby that lists itself"). nobody adds
+a lobby to a file here to get it listed.
+
+the seed is for standing (ruled 2026-12-20). on every boot `stack.mjs`
+writes one captains record per server in `servers.seed.json` into `ops`'
+repo, and deletes a captains record whose server left the seed. it writes
+no server record and deletes none. until that day it wrote both and swept
+all three, so a volume from before still holds the server records it
+wrote: they stay until someone deletes them, and go stale in a browser
+after a week unless a lobby takes them over. the bot joins a captains
+record onto a server record in the same repo under the same name, so a
+lobby whose standing should show writes as `ops`.
+
+once servers outside this stack publish, renaming a record strands
 theirs.
 
 `discovery.mjs` (the `discovery` container) finds those records:
@@ -284,7 +296,8 @@ FOJO_CA_BUNDLE=<here>/certs/rootCA.pem cargo run -p helper -- servers \
   --url https://auth.fojo.lan/fojo/discovered.json
 ```
 
-`check.sh` drives it: lan-team's standing list has to arrive from its
+`check.sh` drives it: ops puts lan-team's server record the way its
+sidecar would, and lan-team's standing list has to arrive from the stack's
 captains record; velvet announces a `pd-port` server of her own, which has
 to show up with its client and put her on the list, then leave both when
 she deletes it; a base record with no game or client must not be listed. it clears velvet's server records first, so do not keep real ones

@@ -74,9 +74,10 @@ has "the directory lists lan-team"  "account:$did"               "$(get auth /fo
 has "sign-in reaches the consent page" "https://pds.$D$S/oauth/authorize" "$(get auth "/login?handle=joanna.$D&port=4444&state=check" -o /dev/null -w '%{redirect_url}')"
 
 echo "-- discovery"
-# the bot (discovery.mjs) has to find ops' records by backfill, then see a
-# new one on the firehose, list its owner, and let both go when it is
-# deleted. velvet plays a community operator. waits up to 30s per step.
+# the bot (discovery.mjs) has to see a lobby list itself, join the stack's
+# captains record onto it, then see a stranger's record on the firehose,
+# list its owner, and let both go when it is deleted. ops plays lan-team's
+# sidecar; velvet plays a community operator. waits up to 30s per step.
 N="${FOJO_NSID:-institute.baeddel.net}.server"
 C="${FOJO_NSID:-institute.baeddel.net}.captains"
 tokof() { sed -n 's/.*"accessJwt":"\([^"]*\)".*/\1/p'; }
@@ -95,7 +96,16 @@ waitfor() { # waitfor <what> <yes|no> <needle> <getter>
 		sleep 2; t=$((t + 2))
 	done
 }
-waitfor "the bot found lan-team in ops' repo" yes '"name": "lan-team"' disc
+# the stack writes lan-team's standing and nothing else: what lists it is
+# the server record its own sidecar puts (fojo-seam, record.rs). the same
+# record, from here, so this check needs no lobby running. it is left
+# there, as a lobby would leave it
+ologin='{"identifier":"ops.'"$D"'","password":"ops-pass"}'
+otok="$(get pds /xrpc/com.atproto.server.createSession -X POST -H 'content-type: application/json' -d "$ologin" | tokof)"
+odid="$(get ops /.well-known/atproto-did)"
+lobby='{"repo":"'"$odid"'","collection":"'"$N"'","rkey":"lan-team","record":{"$type":"'"$N"'","name":"lan-team","host":"lobby.'"$D"'","port":27100,"game":"pd","client":"fojo","proto":96}}'
+get pds /xrpc/com.atproto.repo.putRecord -X POST -H "authorization: Bearer $otok" -H 'content-type: application/json' -d "$lobby" >/dev/null
+waitfor "lan-team is found once it lists itself" yes '"name": "lan-team"' disc
 # lan-team's standing list comes from its .captains record, joined on the key
 waitfor "its captains record is joined on"   yes '"account:did:' disc
 vlogin='{"identifier":"velvet.'"$D"'","password":"velvet-pass"}'
