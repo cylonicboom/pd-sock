@@ -28,7 +28,7 @@ uuid:<v7>            an identifier, never a credential; refused in standing list
 
 | crate | binary | runs where | does |
 |---|---|---|---|
-| `listing` | — | — | the server list as data: the entry shape, when a row counts as up or stale, the filters, the row JSON. no network, files or clock, so it also builds for `wasm32-unknown-unknown` (ci builds it there) |
+| `listing` | — | — | the server list as data: the entry shape, when a row counts as up or stale, who signed its build (from index ids the caller verified; no key lives here), the filters, the row JSON. no network, files or clock, so it also builds for `wasm32-unknown-unknown` (ci builds it there) |
 | `sockcore` | — | — | what any game's services share: principals and `servers.json` (re-exported from `listing`), the standing file, tickets, passes, the wire prefixes they carry, the verdict check |
 | `auth` | `auth` | one, on the operator's HTTPS host | the atproto OAuth flow; issues tickets and passes; serves its public key |
 
@@ -101,7 +101,7 @@ crates, with no network and no game.
 
 | piece | verified how | not verified |
 |---|---|---|
-| `listing` | unit tests; a wasm32 build | anything drawing its rows: no face uses `rows` yet, and nothing writes the `beat_at` it reads |
+| `listing` | unit tests; a wasm32 build | a face drawing whole rows: fojo-helper's window takes the signing mark and the build filter from `rows` and still draws its own; nothing writes the `beat_at` it reads |
 | `sockcore` | unit tests; the pass's fixed vector is shared with the game's C | |
 | `auth` | unit tests; `/login` through PAR ran live against bsky.social; the whole flow through `/callback` to a ticket against the `lan/` stack (headless browser, private CA, handle login via well-known, production `client_id` doc fetch) | the same flow against bsky.social (needs a human and a public host); `Dockerfile.auth` on a public host |
 
